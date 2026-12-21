@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>UTA Manpower Service - Dashboard</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
+
+    
+
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+
+<script src="/static/amounts.js"></script><link rel="stylesheet" href="/static/workspace.css"></head>
+<body class="workspace">
+{% from '_workspace.html' import start, icon with context %}
+{{start('Accounts Dashboard')}}
+<section class="paper monthstrip">
+ <h2><span class="tile solid">{{icon('calendar-plus')}}</span>Month Management</h2>
+ {% if active_month %}
+ {% set m=months_data[active_month] %}
+ <div class="monthname">{{m.display_name}} <small>✓ Active Month</small></div>
+ <div class="field">{{icon('calendar')}}<div>Created<b id="createdDate">{{m.created_date.split()[0]}}</b></div></div>
+ <div class="field">{{icon('database')}}<div>Opening Balance<b>Rs. {{m.opening_balance|amount}}</b></div></div>
+ <button onclick="endMonth()" class="outline">{{icon('calendar-x')}}End Month</button>
+ {% else %}
+ <div>No active month</div><button class="btn-create-month primary" onclick="showCreateModal()">{{icon('plus')}}Create New Month</button>
+ {% endif %}
+</section>
+<div class="metrics">
+{% for id,title,ic,color in [('netBalance','Net Balance','database','navy'),('totalInPayment','Total In Payment','arrow-down','green'),('totalOutPayment','Total Out Payment','arrow-up','red')] %}
+ <section class="paper metric {{color}}"><span class="tile">{{icon(ic)}}</span><div>{{title}}<strong>Rs. <span id="{{id}}">0</span></strong></div></section>
+{% endfor %}
+</div>
+<div class="duo">
+ <section class="paper overview">
+ <h2>{{icon('chart-no-axes-column')}}Payment Overview</h2>
+ {% for k in ['IN','OUT'] %}<div class="bar"><b>{{k}}</b><div><i id="bar{{k}}"></i></div><strong id="figure{{k}}">0</strong></div>{% endfor %}
+ </section>
+ <section class="paper summarybox"><h2>{{icon('layers')}}Records Summary</h2>
+ <div class="facts">
+ {% for id,label,ic,color in [('totalMonths','Total Months','calendar','red'),('activeMonth','Active Month','circle-play','green'),('totalRecords','Total Records','database','purple'),('totalReferences','Total References','hash','purple')] %}
+ <div class="field {{color}}"><span class="tile">{{icon(ic)}}</span><div>{{label}}<b id="{{id}}">–</b></div></div>
+ {% endfor %}
+ </div></section>
+</div>
+<section class="paper yearsbox">
+<div class="yearhead">{{icon('folder')}}<div><h2 id="yearsHeading">All Years</h2><p id="yearsDescription">Select a year to view monthly records</p></div>
+<button class="outline" id="yearBackButton" onclick="backToYears()" hidden>All years</button></div>
+<div id="yearFolders">
+{% for year, year_months in yearly_months.items() %}
+<button class="yearrow" onclick="showYear('{{year}}')"><span class="tile red">{{icon('folder')}}</span><strong>{{year}}</strong><span>{{year_months|length}} month{{'s' if year_months|length != 1 else ''}}</span><b>View records {{icon('arrow-right')}}</b></button>
+{% else %}<p>No months found. Create a new month to get started.</p>{% endfor %}
+</div>
+                {% for year, year_months in yearly_months.items() %}
+                <div class="year-months-panel" id="year-panel-{{ year }}" hidden>
+                <div class="months-grid" id="monthsGrid-{{ year }}">
+
+                    {% for month_name, month_data in year_months.items() %}
+
+                        <div class="month-card {% if month_data.status == 'closed' %}closed{% endif %}">
+
+                            <div class="month-card-header">
+
+                                <i class="fas fa-calendar-alt"></i>
+
+                                <h3>{{ month_data.display_name }}</h3>
+
+                                {% if month_data.status == 'active' %}
+
+                                    <span class="month-status active">Active</span>
+
+                                {% else %}
+
+                                    <span class="month-status closed">Closed</span>
+
+                                {% endif %}
+
+                            </div>
+
+                            <div class="month-card-body">
+
+                                <div class="month-info">
+
+                                    <i class="fas fa-calendar-plus"></i>
+
+                                    <span>Created: {{ month_data.created_date[:10] }}</span>
+
+                                </div>
+
+                                <div class="month-info">
+
+                                    <span>Opening: {{ month_data.opening_balance|amount }}</span>
+
+                                </div>
+
+                                <div class="month-stats" id="stats-{{ month_name }}">
+
+                                    <i class="fas fa-spinner fa-spin"></i> Loading...
+
+                                </div>
+
+                            </div>
+
+                            <div class="month-card-footer">
+
+                                <button onclick="viewMonth('{{ month_name }}')" class="btn-view">
+
+                                    <i class="fas fa-eye"></i> View Records
+
+                                </button>
+
+                                <button onclick="downloadMonth('{{ month_name }}')" class="btn-download">
+
+                                    <i class="fas fa-download"></i> Export
+
+                                </button>
+
+                            </div>
+
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+                </div>
+                {% endfor %}
+</section></div></main>
+<!-- Create Month Modal -->
+
+    <div id="createModal" class="modal old-create-month-modal" role="dialog" aria-modal="true" aria-labelledby="createMonthTitle">
+
+        <div class="modal-content old-create-month-card">
+
+            <div class="old-create-month-header">
+
+                <i class="fas fa-calendar-plus"></i>
+
+                <h3 id="createMonthTitle">Create New Month</h3>
+
+            </div>
+
+
+
+            <div class="old-create-month-body">
+
+                <p class="old-create-month-description">
+
+                    Enter the creation date and opening balance for the new month.
+
+                </p>
+
+
+
+                <div class="old-create-month-field">
+
+                    <label for="creationDate">Creation Date</label>
+
+                    <input type="date" id="creationDate" class="old-create-month-input">
+
+                </div>
+
+
+
+                <div class="old-create-month-field">
+
+                    <label for="openingBalance">Opening Balance</label>
+
+                    <input type="text" id="openingBalance" class="old-create-month-input" placeholder="Enter opening balance" inputmode="decimal">
+
+                </div>
+
+
+
+                <div class="old-create-month-actions">
+
+                    <button type="button" onclick="createMonth()" class="old-create-confirm-btn">
+
+                        <i class="fas fa-check"></i> Create Month
+
+                    </button>
+
+                    <button type="button" onclick="closeModal()" class="old-create-cancel-btn">
+
+                        <i class="fas fa-times"></i> Cancel
+
+                    </button>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <div id="message" class="message"></div>
+
+
+
+    <script>
+
+
+
+
+
+
+
+
+
+        const openingBalanceInput = document.getElementById('openingBalance');
+
+        if (openingBalanceInput) {
+
+            openingBalanceInput.addEventListener('input', function(event) {
+                formatPaymentInput(this, event);
+
+            });
+
+        }
+
+
+
+        function loadStats() {
+
+            fetch('/get_stats')
+
+                .then(response => response.json())
+
+                .then(data => {
+
+                    document.getElementById('totalMonths').textContent = data.total_months || 0;
+
+                    document.getElementById('activeMonth').textContent = data.active_month_display || 'None';
+
+                    document.getElementById('totalRecords').textContent = data.total_records || 0;
+
+                    document.getElementById('totalReferences').textContent = data.total_references || 0;
+
+                    document.getElementById('totalInPayment').innerHTML = (data.total_in_payment || 0).toLocaleString('en-US');
+
+                    document.getElementById('totalOutPayment').innerHTML = (data.total_out_payment || 0).toLocaleString('en-US');
+
+                    const payments = {IN:data.total_in_payment || 0, OUT:data.total_out_payment || 0};
+                    const max = Math.max(payments.IN, payments.OUT) || 1;
+                    for(const [key,value] of Object.entries(payments)){
+                        document.getElementById('figure'+key).textContent=value.toLocaleString('en-US');
+                        document.getElementById('bar'+key).style.width=(value/max*100)+'%';
+                    }
+                    document.getElementById('netBalance').innerHTML = (data.net_balance || 0).toLocaleString('en-US');
+
+                })
+
+                .catch(error => console.error('Error loading stats:', error));
+
+        }
+
+        function loadMonthStats() {
+
+            const monthCards = document.querySelectorAll('.month-card');
+
+            monthCards.forEach(card => {
+
+                const viewBtn = card.querySelector('.btn-view');
+
+                if (viewBtn) {
+
+                    const onclickAttr = viewBtn.getAttribute('onclick');
+
+                    if (onclickAttr) {
+
+                        const match = onclickAttr.match(/viewMonth\('([^']+)'\)/);
+
+                        if (match) {
+
+                            const monthName = match[1];
+
+                            fetch(`/get_month_stats/${monthName}`)
+
+                                .then(response => response.json())
+
+                                .then(data => {
+
+                                    const statsDiv = document.getElementById(`stats-${monthName}`);
+
+                                    if (statsDiv && !data.error) {
+
+                                        statsDiv.innerHTML = `
+
+                                            <div class="stat-row">
+
+                                                <i class="fas fa-list"></i>
+
+                                                <span>Records: ${data.total_records || 0}</span>
+
+                                            </div>
+
+                                            <div class="stat-row">
+
+                                                <i class="fas fa-chart-line"></i>
+
+                                                <span>Closing: ${(data.closing_balance || 0).toLocaleString('en-US')}</span>
+
+                                            </div>
+
+                                        `;
+
+                                    } else if (statsDiv) {
+
+                                        statsDiv.innerHTML = '<div class="stat-row">No data available</div>';
+
+                                    }
+
+                                })
+
+                                .catch(error => {
+                                    console.error('Error loading month stats:', error);
+                                    const statsDiv = document.getElementById(`stats-${monthName}`);
+                                    if (statsDiv) {
+                                        statsDiv.innerHTML = '<div class="stat-row">Unable to load stats</div>';
+                                    }
+                                });
+
+                        }
+
+                    }
+
+                }
+
+            });
+
+        }
+
+        function showCreateModal() {
+
+            // Default the date picker to today
+
+            const today = new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+
+            document.getElementById('creationDate').value = today;
+
+            document.getElementById('createModal').style.display = 'block';
+
+        }
+
+        function createMonth() {
+
+            const creationDate = document.getElementById('creationDate').value;
+
+            const openingBalance = cleanAmountValue(document.getElementById('openingBalance').value);
+
+            if (!creationDate) {
+
+                showMessage('Please select a creation date', 'error');
+
+                return;
+
+            }
+
+
+
+            if (!openingBalance && openingBalance !== 0) {
+
+                showMessage('Please enter opening balance', 'error');
+
+                return;
+
+            }
+
+            fetch('/create_month', {
+
+                method: 'POST',
+
+                headers: {
+
+                    'Content-Type': 'application/json',
+
+                },
+
+                body: JSON.stringify({
+
+                    creation_date: creationDate,
+
+                    opening_balance: openingBalance
+
+                })
+
+            })
+
+            .then(response => response.json())
+
+            .then(data => {
+
+                if (data.success) {
+
+                    showMessage(data.message, 'success');
+
+                    setTimeout(() => {
+
+                        location.reload();
+
+                    }, 1500);
+
+                } else {
+
+                    showMessage('Error: ' + data.message, 'error');
+
+                }
+
+                closeModal();
+
+            })
+
+            .catch(error => {
+
+                showMessage('Error creating month', 'error');
+
+                closeModal();
+
+            });
+
+        }
+
+        function endMonth() {
+
+            fetch('/end_month', {
+
+                method: 'POST', body: JSON.stringify({}),
+
+                headers: {
+
+                    'Content-Type': 'application/json',
+
+                }
+
+            })
+
+            .then(response => response.json())
+
+            .then(data => {
+
+                if (data.success) {
+
+                    showMessage(data.message, 'success');
+
+                    setTimeout(() => {
+
+                        location.reload();
+
+                    }, 1500);
+
+                } else {
+
+                    showMessage('Error: ' + data.message, 'error');
+
+                }
+
+            })
+
+            .catch(error => {
+
+                showMessage('Error ending month', 'error');
+
+            });
+
+        }
+
+
+        // Display folders first; open a year to show only its months.
+        function showYear(year) {
+            document.getElementById('yearFolders').hidden = true;
+            document.querySelectorAll('.year-months-panel').forEach(panel => {
+                panel.hidden = panel.id !== `year-panel-${year}`;
+            });
+            document.getElementById('yearBackButton').hidden = false;
+            document.getElementById('yearsHeading').textContent = `${year} Months`;
+            document.getElementById('yearsDescription').textContent = 'View and manage monthly records for ' + year;
+        }
+
+        function backToYears() {
+            document.querySelectorAll('.year-months-panel').forEach(panel => {
+                panel.hidden = true;
+            });
+            document.getElementById('yearFolders').hidden = false;
+            document.getElementById('yearBackButton').hidden = true;
+            document.getElementById('yearsHeading').textContent = 'All Years';
+            document.getElementById('yearsDescription').textContent = 'Select a year to view monthly records';
+        }
+
+        function viewMonth(monthName) {
+
+            window.location.href = `/view_month/${monthName}`;
+
+        }
+
+        function downloadMonth(monthName) {
+
+            window.location.href = `/download_excel/${monthName}`;
+
+        }
+
+        function closeModal() {
+
+            document.getElementById('createModal').style.display = 'none';
+
+            document.getElementById('creationDate').value = '';
+
+            document.getElementById('openingBalance').value = '';
+
+        }
+
+        function showMessage(message, type) {
+
+            const messageDiv = document.getElementById('message');
+
+            messageDiv.innerHTML = message;
+
+            messageDiv.className = `message ${type}`;
+
+            messageDiv.style.display = 'block';
+
+            setTimeout(() => {
+
+                messageDiv.style.display = 'none';
+
+            }, 3000);
+
+        }
+
+        function updateDate() {
+
+            const now = new Date();
+
+            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+
+            document.getElementById('currentDate').textContent = now.toLocaleDateString('en-US', options);
+
+        }
+
+        updateDate();
+        const created = document.getElementById('createdDate');
+        if (created && /^\d{4}-\d{2}-\d{2}$/.test(created.textContent)) {
+            created.textContent = new Date(created.textContent+'T12:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+        }
+
+        loadStats();
+
+        setTimeout(loadMonthStats, 500);
+
+        setInterval(loadStats, 30000);
+
+        window.onclick = function(event) {
+
+            const modal = document.getElementById('createModal');
+
+            if (event.target == modal) {
+
+                closeModal();
+
+            }
+
+        }
+
+    </script>
+
+
+
+    <script>
+
+       // Authentication is handled by the Flask server session.
+       // Do not redirect based on browser sessionStorage.
+
+       function toggleSidebar() {
+
+            const sidebar = document.querySelector('.sidebar');
+
+            if (sidebar) sidebar.classList.toggle('active');
+
+        }
+
+    </script>
+
+</body>
+
+</html>

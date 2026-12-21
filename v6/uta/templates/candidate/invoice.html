@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice Management - UTA Manpower Service</title>
+    
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='candidate_invoice.css') }}">
+<script src="/static/document.js?v=2"></script>
+<style>
+#a4Content,#salarySlip {width:min(100%,210mm)!important;min-width:0!important;height:auto!important;min-height:0!important;max-height:none!important;transform:none!important;padding:0!important;margin:auto!important;background:white;box-shadow:0 3px 15px #10183015}
+.receipt-preview-stage,.salary-preview-area{display:block!important;height:auto!important;min-height:0!important;overflow:auto}
+#invoiceNote{width:100%;padding:12px;border:1px solid #d6dce6;border-radius:9px;font:inherit;margin:6px 0 16px}
+#printCopy{display:none}
+@page{size:A4 portrait;margin:0}
+@media print{
+  html,body{width:210mm!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important;background:white!important}
+  body > *:not(#printCopy){display:none!important}
+  body > #printCopy{position:absolute!important;top:0!important;left:0!important;display:block!important;visibility:visible!important;width:210mm!important;height:99mm!important;max-width:none!important}
+}
+</style><link rel="stylesheet" href="/static/signatures.css"><link rel="stylesheet" href="/static/candidate_shell.css" media="screen"></head>
+<body data-uta-draft-user="{{ current_user|e }}">
+<div class="dashboard-container">
+    {% include '_sidebar.html' %}
+
+    <main class="main-content invoice-page">
+        {% include '_mobile_nav.html' %}
+        {% set title = 'Invoice Management' %}
+        {% set description = 'Create a professional receipt and print it in A4 one-third size.' %}
+        {% include 'candidate/_header.html' %}
+
+        <div class="invoice-app">
+            <section class="invoice-form-card">
+                <div class="invoice-card-heading">
+                    <div class="invoice-heading-icon"><i class="fas fa-file-invoice"></i></div>
+                    <div>
+                        <h2 id="invoiceFormTitle">Create New Invoice</h2>
+                        <p>Enter payment details below. The receipt preview updates when you select Preview.</p>
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label><i class="fas fa-hashtag"></i> Invoice No.</label>
+                        <input type="text" id="invNumber" class="form-control" required maxlength="30" placeholder="Enter invoice no.">
+                    </div>
+                    <div class="form-group">
+                        <label><i class="fas fa-calendar"></i> Date</label>
+                        <input type="date" id="invDate" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label><i class="fas fa-user"></i> Client Name</label>
+                        <input type="text" id="clientName" class="form-control" placeholder="Enter client name">
+                    </div>
+                    <div class="form-group">
+                        <label><i class="fas fa-passport"></i> Passport No.</label>
+                        <input type="text" id="passportNo" class="form-control" placeholder="Enter passport number">
+                    </div>
+                    <div class="form-group">
+                        <label><i class="fas fa-earth-asia"></i> Destination</label>
+                        <input type="text" id="destination" class="form-control" placeholder="Enter destination country">
+                    </div>
+                </div>
+
+                <div class="items-section">
+                    <div class="items-heading-row">
+                        <div>
+                            <h3><i class="fas fa-receipt"></i> Payment Details</h3>
+                            <p>Add the service or payment description and amount.</p>
+                        </div>
+                        <button type="button" class="add-item-btn" onclick="addItem()">
+                            <i class="fas fa-plus"></i> Add Item
+                        </button>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="items-table">
+                            <thead>
+                                <tr>
+                                    <th>Description</th>
+                                    <th>Qty</th>
+                                    <th>Unit Price (LKR)</th>
+                                    <th>Total (LKR)</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="itemsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="invoice-note"><label for="invoiceNote"><i class="fas fa-note-sticky"></i> NOTE <small>(optional)</small></label>
+                <input id="invoiceNote" type="text" maxlength="75" placeholder="Printed below the amount in words"></div>
+                <div class="invoice-total-strip">
+                    <span>Total Amount</span>
+                    <strong id="grandTotal">LKR 0</strong>
+                    <span id="subtotal" class="hidden-total">LKR 0</span>
+                    <span id="vat" class="hidden-total">LKR 0</span>
+                </div>
+
+                <div class="form-actions">
+                    {% include '_sign.html' %}
+                    <button type="button" class="btn-secondary" onclick="resetForm()">
+                        <i class="fas fa-rotate-left"></i> Reset
+                    </button>
+                    <button type="button" class="btn-secondary preview-action" onclick="previewInvoice()">
+                        <i class="fas fa-eye"></i> Preview
+                    </button>
+                    <button type="button" class="btn-primary" id="saveInvoiceBtn" onclick="saveInvoice()">
+                        <i class="fas fa-floppy-disk"></i> <span id="saveInvoiceText">Save Invoice</span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="receipt-preview-card">
+                <div class="receipt-preview-header">
+                    <div>
+                        <span class="invoice-eyebrow">PRINT PREVIEW</span>
+                        <h2>A4 One-third Receipt</h2>
+                        <p>Actual print size: 210 mm × 99 mm.</p>
+                    </div>
+                    <button type="button" class="print-btn" onclick="printInvoice()">
+                        <i class="fas fa-print"></i> Print Invoice
+                    </button>
+                </div>
+
+                <div class="receipt-preview-stage">
+                    <div id="a4Content" class="receipt-preview-content"></div>
+                </div>
+            </section>
+        </div>
+    </main>
+</div>
+
+<div id="invoiceToast" class="invoice-toast" role="status" aria-live="polite"></div>
+
+<script>
+window.UTA_LOGO_URL = "{{ url_for('static', filename='invoice_logo.png') }}";
+</script>
+<script>window.UTA_DRAFT_USER = document.body.dataset.utaDraftUser || "";</script>
+<script src="/static/signatures.js"></script>
+<script src="{{ url_for('static', filename='candidate_tab_drafts.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='candidate_invoice.js') }}?v=3"></script>
+</body>
+</html>

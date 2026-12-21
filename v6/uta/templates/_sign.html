@@ -1,0 +1,18 @@
+<button class="choose-sign" id="chooseSign" type="button">Add Signature</button>
+<dialog id="signPanel" aria-labelledby="signTitle">
+  <h2 id="signTitle">Add Signature</h2>
+  <p>Choose a signature for this document.</p>
+  <div class="slots">
+  {% for n in [1,2] %}
+    <div>
+      <button type="button" data-slot="{{ n }}" disabled>
+        <img alt="" hidden><span>Signature {{ n }}</span>
+      </button>
+      {% if is_admin %}<label>Upload / Replace<input type="file" data-upload="{{ n }}" accept="image/png,image/jpeg,image/webp"></label>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <p role="status" id="signStatus"></p>
+  <button type="button" id="clearSign">No signature</button>
+  <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+</dialog>

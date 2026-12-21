@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UTA Manpower Service - View Records</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
+    
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        {% include '_sidebar.html' %}
+
+        <div class="main-content">
+            <button class="mobile-menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+            <div class="header">
+                <div class="header-title">
+                    <h1>View Records</h1>
+                    <p>Browse and manage all your monthly records</p>
+                </div>
+                <div class="header-actions">
+                    <div class="date-display">
+                        <i class="far fa-calendar-alt"></i>
+                        <span id="currentDate"></span>
+                    </div>
+                    <div class="user-profile" aria-label="Logged in user">
+                        <img src="{{ url_for('profile_photo',workspace=current_system) }}" alt="{{ current_user_profile.name }} profile photo" class="user-profile-image">
+                        <div class="user-profile-details">
+                            <span class="user-profile-name">{{ current_user_profile.name }}</span>
+                            <span class="user-profile-role">{{ current_user_profile.role }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="stats-three-cards">
+                <div class="stat-card">
+                    <div class="stat-icon red-icon">
+                        <i class="fas fa-calendar-alt"></i>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">Total Months</span>
+                        <span class="stat-value" id="totalMonths">{{ months_data|length }}</span>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon green-icon">
+                        <i class="fas fa-play-circle"></i>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">Active</span>
+                        <span class="stat-value" id="activeMonths">
+                            {% set active_count = months_data.values()|selectattr('status', 'equalto', 'active')|list|length %}
+                            {{ active_count }}
+                        </span>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon gray-icon">
+                        <i class="fas fa-archive"></i>
+                    </div>
+                    <div class="stat-info">
+                        <span class="stat-label">Archived</span>
+                        <span class="stat-value" id="archivedMonths">
+                            {% set closed_count = months_data.values()|selectattr('status', 'equalto', 'closed')|list|length %}
+                            {{ closed_count }}
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section-header">
+                <h2><i class="fas fa-folder-tree"></i> <span id="yearsHeading">All Years</span></h2>
+                <p id="yearsDescription">Select a year to view monthly records</p>
+                <button type="button" class="year-back-button" id="yearBackButton" onclick="backToYears()" hidden>
+                    <i class="fas fa-arrow-left"></i> All Years
+                </button>
+            </div>
+
+            {% if months_data %}
+                <div class="year-folders-grid" id="yearFolders">
+                    {% for year, year_months in yearly_months.items() %}
+                    <button type="button" class="year-folder-card" onclick="showYear('{{ year }}')" aria-label="Open records for {{ year }}">
+                        <span class="uta-archive-card-top">
+                            <span class="year-folder-icon"><i class="fas fa-folder-open"></i></span>
+                            <span class="uta-archive-tag">UTA FINANCE</span>
+                        </span>
+                        <span class="uta-archive-card-main">
+                            <span class="year-folder-info">
+                                <span class="uta-archive-caption">FINANCIAL YEAR</span>
+                                <strong>{{ year }}</strong>
+                                <small><i class="far fa-calendar-alt"></i> {{ year_months|length }} Month{{ 's' if year_months|length != 1 else '' }} Recorded</small>
+                            </span>
+                            <span class="uta-archive-arrow"><i class="fas fa-chevron-right"></i></span>
+                        </span>
+                        <span class="uta-archive-card-bottom">
+                            <span>Browse monthly records</span>
+                            <i class="fas fa-arrow-right"></i>
+                        </span>
+                    </button>
+                    {% endfor %}
+                </div>
+
+                {% for year, year_months in yearly_months.items() %}
+                <div class="year-months-panel" id="year-panel-{{ year }}" hidden>
+                <div class="months-grid">
+                    {% for month_name, month_data in year_months.items() %}
+                        <div class="month-card-item">
+                            <div class="month-card-header">
+                                <div class="month-icon-circle">
+                                    <i class="fas fa-calendar-alt"></i>
+                                </div>
+                                <div class="month-year-tag">{{ month_data.display_name.split()[1] }}</div>
+                            </div>
+                            <div class="month-card-body">
+                                <h3 class="month-name-text">{{ month_data.display_name }}</h3>
+                                <div class="month-details-list">
+                                    <div class="detail-line">
+                                        <i class="fas fa-calendar-plus"></i>
+                                        <span>{{ month_data.created_date[:10] }}</span>
+                                    </div>
+                                    <div class="detail-line">
+                                        
+                                        <span>{{ month_data.opening_balance|amount }}</span>
+                                    </div>
+                                </div>
+                                <div class="month-status-tag {% if month_data.status == 'active' %}active-status{% else %}closed-status{% endif %}">
+                                    <i class="fas {% if month_data.status == 'active' %}fa-play{% else %}fa-lock{% endif %}"></i>
+                                    {{ month_data.status|upper }}
+                                </div>
+                            </div>
+                            <div class="month-card-footer">
+                                <button class="view-records-btn" onclick="viewMonth('{{ month_name }}')">
+                                    <i class="fas fa-eye"></i> View Records
+                                </button>
+                                {% if month_data.status != 'active' %}
+                                    <button class="delete-month-btn" onclick="deleteMonth('{{ month_name }}', '{{ month_data.display_name }}')">
+                                        <i class="fas fa-trash-alt"></i> Delete
+                                    </button>
+                                {% endif %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="empty-state">
+                    <div class="empty-icon-circle">
+                        <i class="fas fa-folder-open"></i>
+                    </div>
+                    <h3>No Months Found</h3>
+                    <p>Get started by creating your first month</p>
+                    <button onclick="goToDashboard()" class="create-first-btn">
+                        <i class="fas fa-plus"></i> Create New Month
+                    </button>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Delete Modal -->
+    <div id="deleteModal" class="modal">
+        <div class="modal-container">
+            <div class="modal-warning-icon">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <h3 class="modal-title">Delete Month</h3>
+            <p class="modal-message" id="deleteMessage">Are you sure you want to delete this month? This action cannot be undone.</p>
+            <div class="modal-buttons">
+                <button onclick="confirmDeleteMonth()" class="modal-delete-btn">
+                    <i class="fas fa-trash-alt"></i> Delete Permanently
+                </button>
+                <button onclick="closeDeleteModal()" class="modal-cancel-btn">
+                    <i class="fas fa-times"></i> Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastMessage" class="toast-message"></div>
+
+    <script>
+        let pendingDelete = null;
+
+
+        // Display folders first; open a year to show only its months.
+        function showYear(year) {
+            document.getElementById('yearFolders').hidden = true;
+            document.querySelectorAll('.year-months-panel').forEach(panel => {
+                panel.hidden = panel.id !== `year-panel-${year}`;
+            });
+            document.getElementById('yearBackButton').hidden = false;
+            document.getElementById('yearsHeading').textContent = `${year} Months`;
+            document.getElementById('yearsDescription').textContent = 'View and manage monthly records for ' + year;
+        }
+
+        function backToYears() {
+            document.querySelectorAll('.year-months-panel').forEach(panel => {
+                panel.hidden = true;
+            });
+            document.getElementById('yearFolders').hidden = false;
+            document.getElementById('yearBackButton').hidden = true;
+            document.getElementById('yearsHeading').textContent = 'All Years';
+            document.getElementById('yearsDescription').textContent = 'Select a year to view monthly records';
+        }
+
+        function viewMonth(monthName) {
+            window.location.href = `/view_month/${monthName}`;
+        }
+        
+        function deleteMonth(monthName, monthDisplay) {
+            pendingDelete = monthName;
+            document.getElementById('deleteMessage').innerHTML = `Are you sure you want to delete <strong>${monthDisplay}</strong>? This will permanently remove all records for this month.`;
+            document.getElementById('deleteModal').style.display = 'flex';
+        }
+        
+        function confirmDeleteMonth() {
+            if (pendingDelete) {
+                const confirmBtn = document.querySelector('.modal-delete-btn');
+                const originalText = confirmBtn.innerHTML;
+                confirmBtn.innerHTML = '<i class="fas fa-spinner fa-pulse"></i> Deleting...';
+                confirmBtn.disabled = true;
+                
+                fetch('/delete_month', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ month_name: pendingDelete })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast(data.message, 'success');
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        showToast('Error: ' + data.message, 'error');
+                        confirmBtn.innerHTML = originalText;
+                        confirmBtn.disabled = false;
+                    }
+                    closeDeleteModal();
+                })
+                .catch(error => {
+                    showToast('Error deleting month', 'error');
+                    closeDeleteModal();
+                });
+            }
+        }
+        
+        function closeDeleteModal() {
+            document.getElementById('deleteModal').style.display = 'none';
+            pendingDelete = null;
+        }
+        
+        function goToDashboard() {
+            window.location.href = '/';
+        }
+        
+        function updateDate() {
+            const now = new Date();
+            const options = { year: 'numeric', month: 'long', day: 'numeric' };
+            document.getElementById('currentDate').textContent = now.toLocaleDateString('en-US', options);
+        }
+        
+        function showToast(message, type) {
+            const toast = document.getElementById('toastMessage');
+            toast.innerHTML = '<i class="fas fa-' + (type === 'success' ? 'check-circle' : 'exclamation-circle') + '"></i> ' + message;
+            toast.className = 'toast-message ' + type;
+            toast.style.display = 'flex';
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => {
+                    toast.style.display = 'none';
+                    toast.style.opacity = '';
+                }, 300);
+            }, 3000);
+        }
+        
+        updateDate();
+        
+        window.onclick = function(event) {
+            const modal = document.getElementById('deleteModal');
+            if (event.target == modal) {
+                closeDeleteModal();
+            }
+        }
+    </script>
+
+    <script>
+        
+        function toggleSidebar() {
+            const sidebar = document.querySelector('.sidebar');
+            if (sidebar) sidebar.classList.toggle('active');
+        }
+    </script>
+</body>
+</html>

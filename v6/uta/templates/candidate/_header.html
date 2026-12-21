@@ -1,0 +1,22 @@
+<header class="invoice-topbar">
+            <div class="invoice-page-heading">
+                <span class="invoice-eyebrow">UTA CANDIDATE WORKSPACE</span>
+                <h1>{{ title }}</h1>
+                {% if description %}<p>{{ description }}</p>{% endif %}
+            </div>
+
+            <div class="invoice-topbar-right">
+                <div class="date-display invoice-date">
+                    <i class="fas fa-calendar-alt"></i>
+                    <span>{{ current_date }}</span>
+                </div>
+
+                <div class="candidate-user-card">
+                    <img src="{{ url_for('profile_photo',workspace=current_system) }}" alt="{{ current_user_profile.name }}">
+                    <div>
+                        <strong>{{ current_user_profile.name }}</strong>
+                        <span>{{ current_user_profile.role }}</span>
+                    </div>
+                </div>
+            </div>
+        </header>

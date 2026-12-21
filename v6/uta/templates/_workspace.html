@@ -1,0 +1,37 @@
+{% macro icon(name) %}<svg class="ui-icon" aria-hidden="true"><use href="/static/ui.svg#{{name}}"/></svg>{% endmacro %}
+{% macro start(title) %}
+{% set candidate = current_system == 'candidate' %}
+{% include '_sidebar.html' %}
+<main class="main-content">
+{% include '_mobile_nav.html' %}
+{% if candidate %}
+{% include 'candidate/_header.html' %}
+{% else %}
+<div class="header">
+    <div class="header-title"><h1>{{title}}</h1></div>
+    <div class="header-actions">
+                    <div class="date-display">
+                        <i class="far fa-calendar-alt"></i>
+                        <span id="currentDate"></span>
+                    </div>
+                    <div class="user-profile" aria-label="Logged in user">
+                        <img src="{{ url_for('profile_photo',workspace=current_system) }}" alt="{{ current_user_profile.name }} profile photo" class="user-profile-image">
+                        <div class="user-profile-details">
+                            <span class="user-profile-name">{{ current_user_profile.name }}</span>
+                            <span class="user-profile-role">{{ current_user_profile.role }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+{% endif %}
+<div class="desk">
+{% endmacro %}
+{% macro doc(person=false) %}
+<svg width="105" height="120" viewBox="0 0 100 120" aria-hidden="true">
+ <path d="M10 10Q10 2 18 2H68L92 26V108Q92 117 84 117H18Q10 117 10 108Z" fill="#f1f4f8" stroke="#bdc6d6" stroke-width="2"/>
+ <path d="M68 2V19Q68 26 75 26H92" fill="#bcc6d5"/>
+ <g fill="none" stroke="#a4b3c9" stroke-width="4" stroke-linecap="round">
+ {% if person %}<circle cx="32" cy="22" r="6"/><path d="M22 38Q32 24 42 38"/>{% else %}<path d="M22 22H53M22 38H42"/>{% endif %}
+ <path d="M23 51H72M23 99H58"/></g><path d="M21 62H81V85H21ZM21 72H81M61 62V85" stroke="#d51c3c" fill="none" stroke-width="2"/>
+</svg>
+{% endmacro %}

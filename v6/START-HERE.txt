@@ -1,0 +1,27 @@
+UTA V6 UPDATE • Mac and PythonAnywhere
+This private package contains profile pictures and a signature. Keep it out of public repositories.
+
+Stop the old app and pause writes before confirming UPDATE. Keep an independent backup. The updater creates an additional local .tar.gz next to this release, excluding environments, .git, node_modules and caches. Keep it private. No old project files are replaced.
+
+Mac (Python 3.12)
+cd ~/Downloads/UTA-v6-Update
+python3.12 update.py
+
+Select the current folder in Finder. Use the actual SQLite private folder for external storage. Enter UPDATE at the prompt. With the original app, enter the existing Candidate password twice if asked. For credentials set only in an external WSGI, use --prompt to supply the existing values on your device. For SQLite, the existing logins and roles are copied. If you explicitly need legacy logins instead of the SQLite users with matching names, use this command instead of the normal first run, substituting both paths:
+python3.12 update.py "/path/to/current/SQLite/project" --original "/path/to/original/uta-system"
+
+Sign in at http://127.0.0.1:5050/login
+For later runs:
+cd ~/Downloads/UTA-v6-Update
+unset UTA_DATA_DIR
+PORT=5050 .venv/bin/python manage.py run
+
+PythonAnywhere
+Read docs/PYTHONANYWHERE.md for maintenance and rollback before starting. In those instructions the project folder here is UTA-v6-Update. Use this alternative to the manual installation and migration commands. Never run both.
+Upload the ZIP to your home folder. In a Bash console, replace mysite with the correct current project folder and use the matching Python version.
+cd ~
+unzip -n UTA-v6-Update.zip
+cd ~/UTA-v6-Update
+python3.12 update.py --hosted "$HOME/mysite"
+
+Check the reported counts and storage path first. Save the previous Web settings and WSGI file. Use the exact paths printed by the command in Web, map only /static/, then update the Web WSGI configuration, confirm HTTPS, and reload. Verify both workspaces and balances before allowing entries. If any step fails, keep or restore the old settings. Mac and server databases are independent. SQLite is for testing on PythonAnywhere. Plan a production database before live multi-worker use.

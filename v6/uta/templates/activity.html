@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UTA • Activity</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/fa/css/all.min.css"><link rel="stylesheet" href="/static/workspace.css"></head>
+<body class="workspace">
+{% from '_workspace.html' import start, icon with context %}
+{{start('Recent Activity')}}
+<section class="paper logbook"><h2>{{icon('history')}}Activity history</h2><p>Last 300 events · UTC</p>
+<div><table><thead><tr><th>Time (UTC)</th><th>User</th><th>Action</th></tr></thead>
+<tbody>{% for event in events %}{% set eventname=event.event|replace('_',' ')|replace(' api','')|replace('candidate invoice create','Invoice created')|replace('candidate salary slip create','Salary slip created')|replace('signature options','Signature updated') %}
+<tr><td>{{event.at[:10]}} <small>{{event.at[11:]}}</small></td>
+<td><span class="avatar">{{event.actor[:2]|upper}}</span>{{event.actor}}</td>
+<td><span class="event {{'red' if 'delete' in eventname else 'green' if 'save' in eventname or 'create' in eventname else 'blue'}}">{{icon('activity')}}{{eventname|capitalize}}</span></td></tr>
+{% else %}<tr><td colspan="3">No activity yet.</td></tr>{% endfor %}</tbody></table></div></section></div></main>
+<script>document.getElementById('currentDate').textContent=new Date().toLocaleDateString('en-US',{dateStyle:'full'})</script></body></html>

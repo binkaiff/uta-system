@@ -1,0 +1,18 @@
+{% macro link(path,icon,label) %}
+<a href="{{ path }}" class="nav-item{% if request.path == path or (path == '/view' and request.path.startswith('/view_month/')) %} active{% endif %}"><i class="fas fa-{{ icon }}"></i><span>{{ label }}</span></a>
+{% endmacro %}
+<style>
+.sidebar .accounts-menu {overflow-y:auto;min-height:0}
+.accounts-menu > * {flex-shrink:0}
+</style>
+<nav class="nav-menu accounts-menu" aria-label="Accounts">
+  {{ link('/dashboard','chart-line','Dashboard') }}
+  {{ link('/enter','plus-circle','Enter Records') }}
+  {{ link('/cheque-deposits','money-check-dollar','Cheque Deposits') }}
+  {{ link('/view','table-list','View Records') }}
+  {% if is_admin %}
+    {{ link('/activity','clock-rotate-left','Activity') }}
+    {{ link('/backup','box-archive','Backup') }}
+  {% endif %}
+  <a href="/logout" class="nav-item logout-link"><i class="fas fa-sign-out-alt"></i><span>Logout</span></a>
+</nav>
