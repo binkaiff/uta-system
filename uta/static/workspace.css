@@ -1,0 +1,103 @@
+body.workspace{--line:#d8dde7;--ink:#0e1529;--ruby:#ca1233;--gap:clamp(16px,1.8vw,32px)}
+.workspace *{box-sizing:border-box}
+.workspace [hidden]{display:none!important}
+.workspace a{text-decoration:none}
+.workspace button{cursor:pointer;font-family:inherit}
+.ui-icon{display:inline-block;vertical-align:middle;flex:none;width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.desk{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);font-size:14px;line-height:1.42;color:var(--ink)}
+.monthstrip,.monthstrip h2,.field,.monthname,.metric,.yearrow,.yearhead,.quick,.welcome,.overview h2,.summarybox h2,.logbook h2,.bar{display:flex;align-items:center;gap:16px}
+.metric small{display:block;font-size:13px;color:#495166}
+.avatar{position:relative;display:inline-grid;place-items:center;font-size:14px;font-weight:750;width:40px;height:40px;border-radius:50%;background:#fae0e6;color:#94152d;overflow:hidden;vertical-align:middle}
+.desk h2,.desk h3,.desk p{margin:0;line-height:1.28}
+.desk h2{font-size:clamp(18px,1.45vw,24px);letter-spacing:-.55px}
+.desk p{font-size:15px;color:#444c5d;margin-top:4px}
+.paper,.desk .candidate-saved-card,.yearrow,.field{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 3px #12203804;min-width:0}
+.monthstrip{padding:25px 19px;justify-content:space-between;flex-wrap:wrap}
+.monthstrip h2{font-size:clamp(17px,1.3vw,22px);gap:12px}
+.monthname{font-size:clamp(20px,1.65vw,28px);letter-spacing:-.5px;font-weight:720;border-inline:1px solid var(--line);padding:12px 1vw;gap:12px;flex-wrap:wrap}
+.monthname small{font-size:12px;color:white;background:#168541;border-radius:24px;padding:4px 10px;letter-spacing:0}
+.field{padding:10px 16px;gap:16px;border-radius:12px;color:#363e51;font-size:13px;background:#fcfdff}
+.field b{display:block;font-size:17px;color:var(--ink);overflow-wrap:anywhere}
+.workspace .primary,.workspace .outline,.workspace .candidate-primary-action,.workspace .candidate-small-action{display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:10px;padding:12px 18px;font-size:15px;font-weight:680;white-space:nowrap;border:none;box-shadow:none}
+.workspace .outline,.workspace .candidate-small-action{border:1px solid var(--ruby);color:#b30928;background:white}
+.workspace .candidate-small-action{border-color:#e9c9d2;padding:10px 14px;font-size:14px}
+.desk :is(.primary,.outline,.quick,.candidate-small-action,.yearrow,.candidate-primary-action):hover{box-shadow:0 3px 12px #19264916;filter:brightness(.965)}
+.tile{display:grid;place-items:center;flex:none;width:56px;height:56px;border-radius:12px;background:var(--tint);color:var(--accent)}
+.tile svg,.summarybox h2 svg,.overview h2 svg,.yearhead>svg{width:27px;height:27px}
+.red{--tint:#fff0f3;--accent:#d11239}.green{--tint:#eaf9f1;--accent:#168954}.blue{--tint:#eef5ff;--accent:#2272de}.gold{--tint:#fff6e8;--accent:#b16a07}.purple{--tint:#f4efff;--accent:#6042a9}
+.tile.solid{background:var(--ruby);color:white}
+.field .tile,.quick .tile,.yearrow .tile,.tile.solid{width:43px;height:43px}
+.field svg,.quick svg,.yearrow svg,.tile.solid svg{width:22px;height:22px}
+.metrics,.duo,.facts,.numbers{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.metric{padding:24px;gap:20px;min-height:125px;font-weight:500}
+.metric strong{display:block;font-size:clamp(24px,2.06vw,36px);font-weight:760;letter-spacing:-.8px;overflow-wrap:anywhere}
+.metric>div,.field>div{min-width:0}
+.metric.navy{background:radial-gradient(circle at 112% -54%,transparent 163px,#ffffff35 164px,transparent 165px 191px,#ffffff25 192px,transparent 193px),linear-gradient(110deg,#131c34,#202d4b);color:white;--tint:#ffffff22}
+.overview,.summarybox,.yearsbox,.logbook{padding:22px}
+.overview h2{padding:0 4px 20px;border-bottom:1px solid var(--line);margin-bottom:23px}
+.bar{padding:16px 4px;gap:15px}
+.bar b{flex:0 0 42px;color:#535867}
+.bar strong{min-width:80px;text-align:right;font-size:20px}
+.bar div{flex:1}.bar i{display:block;background:#219543;border-radius:9px;height:25px;width:0}
+.bar:last-child i{background:#da233e}
+.facts{margin-top:20px;gap:12px}
+.facts .field{min-height:76px;padding:10px 12px;gap:12px}
+.facts b{font-size:clamp(16px,1.29vw,22px);letter-spacing:-.45px}
+.yearhead{align-items:flex-start;margin-bottom:19px}
+.yearhead button,.yearrow b,.quick>svg{margin-left:auto}
+.yearrow{width:100%;padding:15px 20px;color:var(--ink);font-size:16px;margin-top:10px;border-radius:12px}
+.yearrow strong{font-size:22px;border-right:1px solid var(--line);padding-right:34px;margin-right:16px}
+.yearrow b{color:var(--ruby);font-weight:650}
+.candidate .desk{gap:21px}
+.welcome{position:relative;overflow:hidden;background:linear-gradient(110deg,#151e35,#18274a);color:white;padding:27px 34px;border-radius:17px;min-height:158px}
+.weave{position:absolute;right:0;top:0;width:58%;height:100%;pointer-events:none}
+.welcome div{flex:1;position:relative}
+.welcome small{font-weight:700;color:#d2d8e6;letter-spacing:.6px}
+.welcome h2{font-size:clamp(25px,2.15vw,38px)}
+.welcome p{color:white;line-height:1.5}
+.numbers{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.numbers .metric{padding:18px;min-height:103px;gap:16px;font-size:14px}
+.numbers strong{font-size:clamp(21px,1.6vw,29px)}
+.desk .candidate-saved-header{padding:20px 22px 16px;align-items:center}
+.desk .candidate-empty-invoices{min-height:316px;padding:30px 15px;display:flex;align-items:center;justify-content:center;flex-direction:column}
+.desk .candidate-empty-invoices h3{font-size:20px;margin-top:15px}
+.desk .candidate-empty-invoices p{margin-bottom:20px}
+.quick{padding:17px 23px;color:var(--ink)}
+.quick p{font-size:14px}
+.logbook>div{overflow:auto;margin-top:22px}
+.logbook table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}
+.logbook td,.logbook th{padding:15px 18px;border-bottom:1px solid #e6eaf1;text-align:left;color:#17213b;background:white}
+.logbook th{background:#f2f5fa;color:#49546c;font-size:13px;text-transform:uppercase;letter-spacing:.6px}
+.logbook .avatar{margin-right:12px;width:34px;height:34px}
+.logbook small{color:#626d81;margin-left:12px}
+.event{display:inline-flex;align-items:center;gap:8px;color:var(--accent);background:var(--tint);padding:6px 12px;font-weight:600;font-size:14px;border-radius:20px}
+.event svg{width:17px}
+@media(max-width:1400px){.monthstrip{gap:10px;padding:17px 14px}.monthstrip .field{padding:8px;gap:8px}.field b{font-size:15px}.monthstrip .outline{padding:11px}.monthname{padding:8px}.metric{padding:16px;gap:12px}.desk .candidate-saved-header{flex-wrap:wrap;gap:10px}}
+@media(max-width:1200px){.numbers,.metrics,.duo{gap:12px}.numbers{grid-template-columns:repeat(2,minmax(0,1fr))}.facts{grid-template-columns:1fr}.overview{display:flex;flex-direction:column;justify-content:center}.welcome{flex-wrap:wrap;padding:24px}.welcome div{flex:1 0 100%}.metric strong{font-size:22px}.monthname{border:none}.tile{width:41px;height:41px}}
+@media(max-width:960px){.duo{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.metrics,.numbers,.facts{grid-template-columns:minmax(0,1fr)}.welcome{padding:19px;gap:12px}.welcome a{width:100%}.monthstrip{align-items:stretch;flex-direction:column}.metric,.numbers .metric{min-height:88px}.yearrow{padding:11px;gap:8px;flex-wrap:wrap}.yearrow strong{padding:0 8px 0 0;margin:0;font-size:18px}.yearrow b{font-size:13px}.bar strong{min-width:55px;font-size:16px}.bar{gap:7px}.quick,.overview,.summarybox,.yearsbox,.logbook{padding:16px}.desk .candidate-saved-header{align-items:stretch}.field b{font-size:17px}}
+.desk .welcome .weave{opacity:1;mix-blend-mode:screen}
+.desk .welcome a{position:relative}
+@media(min-width:1350px){
+.candidate .desk{gap:19px}
+.candidate .welcome{padding-block:22px}
+.candidate .candidate-empty-invoices{padding-block:24px}
+}
+/* Match View Records typography, while retaining the dashboard layout. */
+.field,.numbers .metric,.metric small,.desk p,.quick p{font-size:13px}
+.desk h2{font-size:20px}
+.monthstrip h2,.desk .candidate-saved-header h2{font-size:18px}
+.monthname,.welcome h2{font-size:25px}
+.metric strong{font-size:28px}
+.numbers strong{font-size:22px}
+.facts b,.field b{font-size:16px}
+.workspace .primary,.workspace .outline,.workspace .candidate-primary-action,.workspace .candidate-small-action{font-size:13px}
+.logbook td,.logbook th{padding:10px 14px;font-size:14px}
+.logbook th,.logbook small,.event{font-size:12px}
+.logbook .avatar{width:28px;height:28px;margin-right:8px;font-size:11px}
+.event{padding:5px 10px;gap:6px}
+.event svg{width:15px;height:15px}
+@media(max-width:1200px){.monthname{font-size:21px}.metric strong{font-size:22px}}
+@media(max-width:768px){.desk h2{font-size:17px}.welcome h2{font-size:22px}}
+.workspace .primary,.workspace .candidate-primary-action{background:linear-gradient(135deg,#df2343,#b90e2b);color:white}

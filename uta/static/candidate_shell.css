@@ -1,0 +1,104 @@
+.invoice-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 26px;
+}
+
+.invoice-page-heading h1 {
+    margin: 5px 0 6px;
+    font-size: 31px;
+    line-height: 1.15;
+    color: #171b2d;
+    font-weight: 800;
+    letter-spacing: -0.7px;
+}
+
+.invoice-page-heading p {
+    margin: 0;
+    color: #70798e;
+    font-size: 14px;
+}
+
+.invoice-eyebrow {
+    color: #d61f3f;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.15px;
+}
+
+.invoice-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.invoice-date {
+    min-height: 48px;
+    border: 1px solid #e5e8ef;
+    background: #fff;
+    box-shadow: 0 4px 15px rgba(25,31,50,.04);
+}
+
+.candidate-user-card {
+    min-height: 54px;
+    padding: 6px 12px 6px 7px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #fff;
+    border: 1px solid #e5e8ef;
+    border-radius: 14px;
+    box-shadow: 0 4px 15px rgba(25,31,50,.05);
+}
+
+.candidate-user-card img {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 2px solid #f1ccd4;
+    background: #f6f7fa;
+}
+
+.candidate-user-card div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 82px;
+}
+
+.candidate-user-card strong {
+    color: #1a1f32;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.candidate-user-card span {
+    color: #8a91a4;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+
+.candidate-user-card span {margin-top:0}
+.main-content.salary-slip-page {background:var(--uta-bg)}
+.salary-form-card,.salary-preview-card {border-radius:20px;padding:25px;border-color:#e7e9ef}
+.salary-card-heading {gap:13px}
+.salary-heading-icon {width:45px;height:45px;background:linear-gradient(135deg,#df2343,#b90e2b)}
+.salary-card-heading h2,.preview-heading h2 {font-size:19px;color:#1b2033}
+.salary-card-heading p,.preview-heading p {color:#8990a2}
+.salary-form-card .field-group label {font-size:12px;font-weight:700;color:#525b70}
+.salary-form-card .field-group label i {color:#d61f3f}
+.salary-form-card .field-group input {height:43px;padding:10px 12px;border-color:#dfe3ea;color:#252a3a}
+.salary-form-card .form-actions button:not(.choose-sign) {font-size:12px;font-weight:700;min-height:42px;border-radius:10px}
+.salary-form-card .primary-btn {background:linear-gradient(135deg,#df2343,#b90e2b)}
+@media(min-width:1201px){.main-content.salary-slip-page{padding:30px 38px 42px}}
+@media(min-width:901px) and (max-width:1200px){.main-content.salary-slip-page{padding:25px}}
+@media(max-width:1200px){
+ .invoice-topbar {align-items:flex-start;flex-direction:column}
+ .invoice-topbar-right {width:100%;flex-wrap:wrap}
+}
+@media(max-width:900px){.main-content.salary-slip-page{padding:76px 18px 30px}}
+@media(max-width:600px){.main-content.salary-slip-page{padding:70px 13px 24px}.salary-form-card,.salary-preview-card{padding:16px}}

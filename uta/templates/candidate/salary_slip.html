@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monthly Salary Slip - UTA Manpower Service</title>
+    
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='candidate_salary_slip.css') }}">
+<script src="/static/document.js?v=2"></script>
+<style>
+#a4Content,#salarySlip {width:min(100%,210mm)!important;min-width:0!important;height:auto!important;min-height:0!important;max-height:none!important;transform:none!important;padding:0!important;margin:auto!important;background:white;box-shadow:0 3px 15px #10183015}
+.receipt-preview-stage,.salary-preview-area{display:block!important;height:auto!important;min-height:0!important;overflow:auto}
+#invoiceNote{width:100%;padding:12px;border:1px solid #d6dce6;border-radius:9px;font:inherit;margin:6px 0 16px}
+#printCopy{display:none}
+@page{size:A4 portrait;margin:0}
+@media print{
+  html,body{width:210mm!important;margin:0!important;padding:0!important;min-height:0!important;height:auto!important;background:white!important}
+  body > *:not(#printCopy){display:none!important}
+  body > #printCopy{position:absolute!important;top:0!important;left:0!important;display:block!important;visibility:visible!important;width:210mm!important;height:148.5mm!important;max-width:none!important}
+}
+</style><link rel="stylesheet" href="/static/signatures.css"><link rel="stylesheet" href="/static/candidate_shell.css" media="screen"></head>
+<body data-uta-draft-user="{{ current_user|e }}">
+<div class="dashboard-container">
+    {% include '_sidebar.html' %}
+
+    <main class="main-content salary-slip-page">
+        {% include '_mobile_nav.html' %}
+        {% set title = 'Monthly Salary Slip' %}
+        {% set description = 'Create, save, edit and print half-page salary payment slips on A4.' %}
+        {% include 'candidate/_header.html' %}
+
+        <div class="salary-app">
+            <section class="salary-form-card">
+                <div class="salary-card-heading">
+                    <div class="salary-heading-icon"><i class="fas fa-money-check-dollar"></i></div>
+                    <div>
+                        <h2 id="salaryFormTitle">Create Salary Slip</h2>
+                        <p>Enter staff and salary details. The print preview updates automatically.</p>
+                    </div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="field-group">
+                        <label><i class="fas fa-user"></i> Full Name</label>
+                        <input type="text" id="employeeName" placeholder="Enter employee full name" oninput="window.updateSalaryPreview?.()">
+                    </div>
+                    <div class="field-group">
+                        <label><i class="fas fa-id-card"></i> N.I.C. No.</label>
+                        <input type="text" id="employeeNic" placeholder="Enter NIC number" oninput="window.updateSalaryPreview?.()">
+                    </div>
+                    <div class="field-group full-width">
+                        <label><i class="fas fa-location-dot"></i> Full Address</label>
+                        <input type="text" id="employeeAddress" placeholder="Enter full address" oninput="window.updateSalaryPreview?.()">
+                    </div>
+                    <div class="field-group">
+                        <label><i class="fas fa-calendar-day"></i> Date</label>
+                        <input type="date" id="salaryDate" onchange="window.updateSalaryPreview?.()">
+                    </div>
+                    <div class="field-group">
+                        <label><i class="fas fa-calendar"></i> Salary Month</label>
+                        <input type="month" id="salaryMonth" onchange="window.updateSalaryPreview?.()">
+                    </div>
+                </div>
+
+                <div class="salary-items-heading">
+                    <div><h3><i class="fas fa-list"></i> Salary Details</h3><p>Up to 6 entries per slip.</p></div>
+                    <button type="button" class="add-item-btn" onclick="addSalaryItem()"><i class="fas fa-plus"></i> Add Item</button>
+                </div>
+
+                <div class="salary-table-wrap">
+                    <table class="salary-entry-table">
+                        <thead><tr><th>Description</th><th>Amount (LKR)</th><th></th></tr></thead>
+                        <tbody id="salaryItemsBody"></tbody>
+                    </table>
+                </div>
+
+                <div class="salary-total-strip"><span>Total Amount</span><strong id="formSalaryTotal">LKR 0</strong></div>
+
+                <div class="form-actions">
+                    {% include '_sign.html' %}
+                    <button type="button" class="secondary-btn" onclick="resetSalarySlip()"><i class="fas fa-rotate-left"></i> Reset</button>
+                    <button type="button" class="preview-btn" onclick="updateSalaryPreview()"><i class="fas fa-eye"></i> Preview</button>
+                    <button type="button" id="saveSalarySlipBtn" class="primary-btn" onclick="saveSalarySlip()">
+                        <i class="fas fa-floppy-disk"></i> <span id="saveSalarySlipText">Save Salary Slip</span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="salary-preview-card">
+                <div class="preview-heading">
+                    <div><span class="salary-eyebrow">PRINT PREVIEW</span><h2>A4 Half-page Salary Slip</h2><p>Half of an A4 sheet · actual print size 210 mm × 148.5 mm.</p></div>
+                    <button type="button" class="print-btn" onclick="printSalarySlip()"><i class="fas fa-print"></i> Print Salary Slip</button>
+                </div>
+
+                <div class="salary-preview-area">
+                    <div id="salarySlip" aria-live="polite"></div>
+                </div>
+            </section>
+
+            <section class="salary-history-card">
+                <div class="salary-history-heading">
+                    <div><span class="salary-eyebrow">SAVED SALARY SLIPS</span><h2>Salary Slip History</h2><p>Saved salary slips can be edited, printed again or deleted.</p></div>
+                    <button type="button" class="new-slip-btn" onclick="resetSalarySlip()"><i class="fas fa-plus"></i> New Salary Slip</button>
+                </div>
+                <div class="salary-history-table-wrap">
+                    <table class="salary-history-table">
+                        <thead><tr><th>Slip No.</th><th>Employee</th><th>Salary Month</th><th>Date</th><th>Amount</th><th>Actions</th></tr></thead>
+                        <tbody id="salaryHistoryBody"></tbody>
+                    </table>
+                    <div id="salaryHistoryEmpty" class="salary-history-empty">
+                        <i class="fas fa-file-circle-plus"></i><strong>No salary slips saved yet</strong><span>Your saved salary slips will appear here.</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+</div>
+
+<div id="salaryDeleteModal" class="salary-confirm-overlay" aria-hidden="true">
+    <div class="salary-confirm-card" role="dialog" aria-modal="true" aria-labelledby="salaryDeleteTitle">
+        <div class="salary-confirm-icon"><i class="fas fa-trash"></i></div>
+        <h3 id="salaryDeleteTitle">Delete salary slip?</h3>
+        <p>This salary slip will be permanently removed.</p>
+        <div class="salary-confirm-actions">
+            <button type="button" class="salary-confirm-btn cancel" onclick="closeSalaryDeleteModal()">Cancel</button>
+            <button type="button" id="confirmSalaryDeleteBtn" class="salary-confirm-btn delete" onclick="confirmDeleteSalarySlip()">Delete</button>
+        </div>
+    </div>
+</div>
+<div id="salaryToast" class="salary-toast" role="status" aria-live="polite"></div>
+<script>window.UTA_DRAFT_USER = document.body.dataset.utaDraftUser || "";</script>
+<script src="/static/signatures.js"></script>
+<script src="{{ url_for('static', filename='candidate_tab_drafts.js') }}?v=2"></script>
+<script src="{{ url_for('static', filename='candidate_salary_slip.js') }}?v=3"></script>
+</body>
+</html>

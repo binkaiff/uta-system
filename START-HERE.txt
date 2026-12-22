@@ -1,0 +1,25 @@
+UTA Management System
+
+Run commands in the project root containing manage.py. Use Python 3.12.
+
+Existing installation
+Keep the current database, private profiles, signatures and environment settings.
+Do not repeat setup or migration. Never publish private data or extract an archive
+over a live installation. See docs/PYTHONANYWHERE.md for deployment settings.
+
+New local installation
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python manage.py setup
+PORT=5050 python manage.py run
+
+Sign in at http://127.0.0.1:5050/login
+
+Import from an older installation
+Use a separate, empty installation. Follow README.md instead of running setup.
+The optional update.py helper installs dependencies, makes a local backup,
+runs upgrade.py and checks the result. Run only one migration method.
+
+Private media
+Supply profile photos in private/profiles and add signatures in the application.

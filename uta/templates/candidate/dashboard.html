@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script>
+    <title>Candidate Dashboard - UTA Manpower Service</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='candidate_dashboard.css') }}">
+<link rel="stylesheet" href="/static/workspace.css"><link rel="stylesheet" href="/static/candidate_shell.css" media="screen"></head>
+<body class="workspace candidate">
+{% from '_workspace.html' import start, icon, doc with context %}
+{{start('Candidate Dashboard')}}
+<section class="welcome">
+<svg class="weave" viewBox="0 0 700 160" preserveAspectRatio="none" aria-hidden="true">
+{% for i in range(52) %}<path d="M0 {{180+i*3}} C300 {{120-i*4}} 410 {{250-i*5}} 730 {{-80+i*5}}" stroke="#91b7f4" stroke-opacity=".36" stroke-width=".8" fill="none"/>{% endfor %}
+</svg>
+<div><small>CANDIDATE WORKSPACE</small><h2>Welcome back, {{current_user_profile.name}}</h2><p>Create invoices and salary slips, save records securely, edit them later and print professional payment documents.</p></div>
+<a class="primary" href="/candidate/invoice">{{icon('plus')}} New Invoice</a>
+<a class="outline" href="/candidate/salary-slip">{{icon('plus')}} New Salary Slip</a>
+</section>
+<div class="numbers">
+{% for title,ic,color,amount,today in [('Total Invoices','file-text','red',total_invoices,today_invoices),('Salary Slips','file-pen-line','blue',total_salary_slips,today_salary_slips),('Total Invoice Value','hand-coins','gold','Rs. '~(total_invoice_value|amount),none),('Total Salary Paid','wallet','green','Rs. '~(total_salary_value|amount),none)] %}
+<section class="paper metric {{color}}"><span class="tile">{{icon(ic)}}</span><div>{{title}}<strong>{{amount}}</strong>{% if today is not none %}<small>{{today}} today</small>{% endif %}</div></section>
+{% endfor %}
+</div>
+<div class="duo">
+            <div class="candidate-saved-card">
+                <div class="candidate-saved-header"><div><h2>Latest Invoices</h2><p>Your five most recently saved invoices.</p></div><a href="{{ url_for('candidate_invoice') }}" class="candidate-small-action">{{icon('plus')}} New Invoice</a></div>
+                {% if recent_invoices %}
+                <div class="candidate-invoice-table-wrap"><table class="candidate-invoice-table compact-table"><thead><tr><th>Invoice</th><th>Client</th><th>Amount</th><th>Actions</th></tr></thead><tbody>
+                    {% for invoice in recent_invoices %}<tr><td><strong>{{ invoice.invoiceNo or '-' }}</strong><small>{{ invoice.date or '-' }}</small></td><td>{{ invoice.clientName or '-' }}</td><td class="invoice-amount">Rs. {{ (invoice.grandTotal or 0)|amount }}</td><td class="invoice-actions-cell"><button type="button" class="invoice-action-btn edit" data-invoice-id="{{ invoice.id }}" data-edit-url="{{ url_for('candidate_invoice') }}" onclick="editDashboardInvoice(this)" title="Edit invoice">{{icon('pen')}}<span>Edit</span></button><button type="button" class="invoice-action-btn delete" data-invoice-id="{{ invoice.id }}" onclick="deleteDashboardInvoice(this)" title="Delete invoice">{{icon('trash-2')}}<span>Delete</span></button></td></tr>{% endfor %}
+                </tbody></table></div>
+                {% else %}<div class="candidate-empty-invoices">{{doc()}}<h3>No invoices saved yet</h3><p>Create your first invoice and it will appear here.</p><a href="{{ url_for('candidate_invoice') }}" class="candidate-primary-action">{{icon('plus')}} Create Invoice</a></div>{% endif %}
+            </div>
+
+            <div class="candidate-saved-card">
+                <div class="candidate-saved-header"><div><h2>Latest Salary Slips</h2><p>Your five most recently saved salary slips.</p></div><a href="{{ url_for('candidate_salary_slip') }}" class="candidate-small-action salary">{{icon('plus')}} New Salary Slip</a></div>
+                {% if recent_salary_slips %}
+                <div class="candidate-invoice-table-wrap"><table class="candidate-invoice-table compact-table"><thead><tr><th>Slip</th><th>Employee</th><th>Amount</th><th>Actions</th></tr></thead><tbody>
+                    {% for slip in recent_salary_slips %}<tr><td><strong>{{ slip.slipNo or '-' }}</strong><small>{{ slip.salaryMonth or '-' }}</small></td><td>{{ slip.fullName or '-' }}</td><td class="salary-amount">Rs. {{ (slip.totalAmount or 0)|amount }}</td><td class="invoice-actions-cell"><button type="button" class="invoice-action-btn edit" data-slip-id="{{ slip.id }}" data-edit-url="{{ url_for('candidate_salary_slip') }}" onclick="editDashboardSalarySlip(this)" title="Edit salary slip">{{icon('pen')}}<span>Edit</span></button><button type="button" class="invoice-action-btn delete" data-slip-id="{{ slip.id }}" onclick="deleteDashboardSalarySlip(this)" title="Delete salary slip">{{icon('trash-2')}}<span>Delete</span></button></td></tr>{% endfor %}
+                </tbody></table></div>
+                {% else %}<div class="candidate-empty-invoices">{{doc(true)}}<h3>No salary slips saved yet</h3><p>Create your first salary slip and it will appear here.</p><a href="{{ url_for('candidate_salary_slip') }}" class="candidate-primary-action">{{icon('plus')}} Create Salary Slip</a></div>{% endif %}
+            </div>
+</div>
+<div class="duo">
+{% for path,ic,title,descr in [('invoice','file-text','Invoice','Create and manage your payment invoices · 210 × 99 mm'),('salary-slip','user','Salary Slip','Create and manage your monthly salary slips · 210 × 148.5 mm')] %}
+<a class="paper quick" href="/candidate/{{path}}"><span class="tile {{'red' if loop.first else 'green'}}">{{icon(ic)}}</span><div><h3>{{title}}</h3><p>{{descr}}</p></div>{{icon('arrow-right')}}</a>
+{% endfor %}
+</div></div></main>
+<div id="deleteInvoiceModal" class="invoice-confirm-overlay" aria-hidden="true"><div class="invoice-confirm-card" role="dialog" aria-modal="true"><div class="invoice-confirm-icon">{{icon('trash-2')}}</div><div class="invoice-confirm-copy"><h3>Delete invoice?</h3><p>This invoice will be permanently removed.</p></div><div class="invoice-confirm-actions"><button type="button" class="invoice-confirm-btn cancel" onclick="closeDeleteInvoicePopup()">Cancel</button><button type="button" id="confirmDeleteInvoiceBtn" class="invoice-confirm-btn delete" onclick="confirmDeleteInvoice()">Delete</button></div></div></div>
+<div id="deleteSalaryModal" class="invoice-confirm-overlay" aria-hidden="true"><div class="invoice-confirm-card" role="dialog" aria-modal="true"><div class="invoice-confirm-icon">{{icon('trash-2')}}</div><div class="invoice-confirm-copy"><h3>Delete salary slip?</h3><p>This salary slip will be permanently removed.</p></div><div class="invoice-confirm-actions"><button type="button" class="invoice-confirm-btn cancel" onclick="closeDeleteSalaryPopup()">Cancel</button><button type="button" id="confirmDeleteSalaryBtn" class="invoice-confirm-btn delete" onclick="confirmDeleteSalarySlip()">Delete</button></div></div></div>
+<div id="dashboardToast" class="dashboard-toast" role="status" aria-live="polite"></div>
+<script>
+function showDashboardToast(message, type='success'){const toast=document.getElementById('dashboardToast');toast.textContent=message;toast.className=`dashboard-toast show ${type}`;clearTimeout(window.dashboardToastTimer);window.dashboardToastTimer=setTimeout(()=>toast.className='dashboard-toast',2200);}
+function editDashboardInvoice(button){window.location.href=`${button.dataset.editUrl}?edit=${encodeURIComponent(button.dataset.invoiceId)}`;}
+function editDashboardSalarySlip(button){window.location.href=`${button.dataset.editUrl}?edit=${encodeURIComponent(button.dataset.slipId)}`;}
+let pendingDeleteInvoiceButton=null;
+function deleteDashboardInvoice(button){pendingDeleteInvoiceButton=button;const m=document.getElementById('deleteInvoiceModal');m.classList.add('show');m.setAttribute('aria-hidden','false');}
+function closeDeleteInvoicePopup(){const m=document.getElementById('deleteInvoiceModal');m.classList.remove('show');m.setAttribute('aria-hidden','true');pendingDeleteInvoiceButton=null;}
+async function confirmDeleteInvoice(){const b=pendingDeleteInvoiceButton;if(!b)return;const c=document.getElementById('confirmDeleteInvoiceBtn');c.disabled=true;b.disabled=true;try{const r=await fetch(`/api/candidate/invoices/${b.dataset.invoiceId}`,{method:'DELETE'});const d=await r.json();if(!r.ok||!d.success){showDashboardToast(d.message||'Unable to delete invoice.','error');b.disabled=false;return;}closeDeleteInvoicePopup();showDashboardToast('Invoice deleted','success');setTimeout(()=>window.location.reload(),500);}catch(e){console.error(e);showDashboardToast('Unable to delete invoice.','error');b.disabled=false;}finally{c.disabled=false;}}
+let pendingDeleteSalaryButton=null;
+function deleteDashboardSalarySlip(button){pendingDeleteSalaryButton=button;const m=document.getElementById('deleteSalaryModal');m.classList.add('show');m.setAttribute('aria-hidden','false');}
+function closeDeleteSalaryPopup(){const m=document.getElementById('deleteSalaryModal');m.classList.remove('show');m.setAttribute('aria-hidden','true');pendingDeleteSalaryButton=null;}
+async function confirmDeleteSalarySlip(){const b=pendingDeleteSalaryButton;if(!b)return;const c=document.getElementById('confirmDeleteSalaryBtn');c.disabled=true;b.disabled=true;try{const r=await fetch(`/api/candidate/salary-slips/${b.dataset.slipId}`,{method:'DELETE'});const d=await r.json();if(!r.ok||!d.success){showDashboardToast(d.message||'Unable to delete salary slip.','error');b.disabled=false;return;}closeDeleteSalaryPopup();showDashboardToast('Salary slip deleted','success');setTimeout(()=>window.location.reload(),500);}catch(e){console.error(e);showDashboardToast('Unable to delete salary slip.','error');b.disabled=false;}finally{c.disabled=false;}}
+['deleteInvoiceModal','deleteSalaryModal'].forEach(id=>document.getElementById(id)?.addEventListener('click',function(e){if(e.target===this){id==='deleteInvoiceModal'?closeDeleteInvoicePopup():closeDeleteSalaryPopup();}}));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDeleteInvoicePopup();closeDeleteSalaryPopup();}});
+</script>
+</body>
+</html>

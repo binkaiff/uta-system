@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<script src="/static/session.js"></script>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>UTA Manpower Service - Cheque Deposits</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=10">
+
+    
+
+    <link rel="stylesheet" href="/static/fa/css/all.min.css">
+
+    <script src="/static/ocr/tesseract.min.js"></script>
+    <script src="/static/slip_ocr.js"></script>
+
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    {% include '_sidebar.html' %}
+
+
+
+    <div class="main-content cheque-page">
+
+        <button class="mobile-menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+
+        <div class="header">
+
+            <div class="header-title">
+
+                <h1>Cheque Deposits</h1>
+
+                <p>Upload a deposit slip, review the extracted text, then save it to the active month.</p>
+
+            </div>
+
+            <div class="header-actions">
+
+                <div class="date-display"><i class="far fa-calendar-alt"></i><span id="currentDate"></span></div>
+
+                <div class="user-profile">
+
+                    <img src="{{ url_for('profile_photo',workspace=current_system) }}" alt="{{ current_user_profile.name }}" class="user-profile-image">
+
+                    <div class="user-profile-details"><span class="user-profile-name">{{ current_user_profile.name }}</span><span class="user-profile-role">{{ current_user_profile.role }}</span></div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+
+
+        {% if not active_month %}
+
+        <div class="cheque-empty-state">
+
+            <div class="empty-state-icon"><i class="fas fa-calendar-plus"></i></div>
+
+            <h2>No Active Month</h2>
+
+            <p>Create a month from Dashboard before adding cheque deposits.</p>
+
+            <a href="/dashboard" class="btn-create-month"><i class="fas fa-arrow-left"></i> Go to Dashboard</a>
+
+        </div>
+
+        {% else %}
+
+        <div class="cheque-month-strip">
+
+            <div><span>Active Month</span><strong>{{ month_display }}</strong></div>
+
+            <div class="cheque-excel-note"><i class="fas fa-file-excel"></i> Excel: same <strong>Records</strong> sheet, below transaction records</div>
+
+        </div>
+
+
+
+        <div id="chequeMessage" class="message" style="display:none"></div>
+
+
+
+        <div class="cheque-workspace">
+
+            <section class="cheque-upload-card">
+
+                <div class="cheque-section-heading"><i class="fas fa-cloud-arrow-up"></i><div><h3>Upload Deposit Slip</h3><p>Image optional. Enter the details manually if the slip is unclear.</p></div></div>
+
+                <label class="cheque-dropzone" for="slipImage">
+
+                    <input type="file" id="slipImage" accept="image/png,image/jpeg,image/webp" hidden>
+
+                    <div id="uploadPrompt">
+
+                        <i class="fas fa-receipt"></i>
+
+                        <strong>Choose cheque deposit slip</strong>
+
+                        <span>PNG, JPG, JPEG or WEBP</span>
+
+                    </div>
+
+                    <img id="slipPreview" alt="Slip preview" style="display:none">
+
+                </label>
+
+                <div class="ocr-progress-wrap" id="ocrProgressWrap" style="display:none">
+
+                    <div class="ocr-status"><span id="ocrStatus">Preparing OCR...</span><strong id="ocrPercent">0%</strong></div>
+
+                    <div class="ocr-progress"><div id="ocrProgressBar"></div></div>
+
+                </div>
+
+                <button class="cheque-secondary-btn" type="button" onclick="runOCR()" id="rerunOcrBtn" disabled><i class="fas fa-rotate"></i> Re-run OCR</button>
+
+            </section>
+
+
+
+            <section class="cheque-form-card">
+
+                <div class="cheque-section-heading"><i class="fas fa-pen-to-square"></i><div><h3>Extracted Details</h3><p>Only Date and Amount are required. The slip image and other details are optional.</p></div></div>
+
+                <form id="chequeForm" onsubmit="return false;">
+
+                    <div class="cheque-form-grid">
+
+                        <div class="form-group"><label>Deposit ID</label><input id="depositId" name="deposit_id" value="{{ next_deposit_id }}" readonly></div>
+
+                        <div class="form-group"><label>Date</label><input id="chequeDate" name="date" type="date"></div>
+
+                        <div class="form-group"><label>Time</label><input id="chequeTime" name="time" type="time" step="1"></div>
+
+                        <div class="form-group"><label>Transaction ID</label><input id="transactionId" name="transaction_id" type="text"></div>
+
+                        <div class="form-group"><label>Location</label><input id="location" name="location" type="text"></div>
+
+                        <div class="form-group"><label>Account Number</label><input id="accountNumber" name="account_number" type="text"></div>
+
+                        <div class="form-group cheque-span-2"><label>Account Name</label><input id="accountName" name="account_name" type="text"></div>
+
+                        <div class="form-group"><label>NIC Number</label><input id="nicNumber" name="nic_number" type="text"></div>
+
+                        <div class="form-group"><label>Contact Number</label><input id="contactNumber" name="contact_number" type="text"></div>
+
+                        <div class="form-group"><label>Reference Number</label><input id="referenceNumber" name="reference_number" type="text"></div>
+
+                        <div class="form-group"><label>Cheque No</label><input id="chequeNo" name="cheque_no" type="text"></div>
+
+                        <div class="form-group"><label>Bank</label><input id="bank" name="bank" type="text"></div>
+
+                        <div class="form-group"><label>Branch</label><input id="branch" name="branch" type="text"></div>
+
+                        <div class="form-group cheque-span-2"><label>Amount</label><input id="chequeAmount" name="amount" type="text" inputmode="decimal" placeholder="0.00"></div>
+
+                        <div class="form-group cheque-span-2"><label>Notes</label><textarea id="notes" name="notes" rows="3" placeholder="Optional notes"></textarea></div>
+
+                        <div class="form-group cheque-span-2"><label>OCR Text</label><textarea id="rawText" name="raw_text" rows="6" placeholder="Extracted OCR text will appear here and can be edited."></textarea></div>
+
+                    </div>
+
+                    <div class="cheque-action-row">
+
+                        <button class="btn-save-cheque" type="button" onclick="saveDeposit(false)"><i class="fas fa-floppy-disk"></i> Save Deposit</button>
+
+                        <button class="btn-add-excel" type="button" onclick="saveDeposit(true)"><i class="fas fa-file-excel"></i> Add to Excel</button>
+
+                        <button class="cheque-secondary-btn" type="button" onclick="downloadCurrentPdf()"><i class="fas fa-file-pdf"></i> Download PDF</button>
+
+                        <button class="cheque-secondary-btn" type="button" onclick="clearChequeForm()"><i class="fas fa-eraser"></i> Clear</button>
+
+                    </div>
+
+                </form>
+
+            </section>
+
+        </div>
+
+
+
+        <section class="saved-cheques-card">
+
+            <div class="saved-cheques-heading">
+
+                <div><h3><i class="fas fa-clock-rotate-left"></i> Saved Cheque Deposits</h3><p>These entries also appear below the transaction records in View Records.</p></div>
+
+                <span class="saved-count">{{ deposits|length }} saved</span>
+
+            </div>
+
+            {% if deposits %}
+
+            <div class="table-wrapper">
+
+                <table class="records-table cheque-list-table">
+
+                    <thead><tr><th>Action</th><th>Date</th><th>Time</th><th>Deposit ID</th><th>Amount</th><th>Notes</th><th>Excel</th></tr></thead>
+
+                    <tbody>
+
+                    {% for dep in deposits %}
+
+                        <tr>
+
+                            <td class="action-cell">
+
+                                <button
+                                    class="edit-icon-btn"
+                                    type="button"
+                                    data-deposit='{{ dep|tojson|forceescape }}'
+                                    onclick="editDepositFromButton(this)"
+                                    title="Edit"
+                                ><i class="fas fa-edit"></i></button>
+
+                                <button
+                                    class="delete-icon-btn"
+                                    type="button"
+                                    data-deposit-id="{{ dep.deposit_id }}"
+                                    onclick="openDeleteDepositModal(this.dataset.depositId)"
+                                    title="Delete"
+                                ><i class="fas fa-trash-alt"></i></button>
+
+                            </td>
+
+                            <td>{{ dep.date or '-' }}</td><td>{{ dep.time or '-' }}</td>
+
+                            <td><span class="ref-badge">{{ dep.deposit_id }}</span></td>
+
+                            <td class="payment-in-cell">{{ dep.amount|amount }}</td>
+
+                            <td>{{ dep.notes or '-' }}</td>
+
+                            <td class="saved-cheque-excel-cell">
+
+                                {% if dep.excel_added %}
+
+                                    <span class="excel-status added"><i class="fas fa-check"></i> Added</span>
+
+                                {% else %}
+
+                                    <div class="saved-cheque-excel-actions">
+
+                                        <span class="excel-status pending">Pending</span>
+
+                                        <button
+
+                                            type="button"
+
+                                            class="saved-excel-add-btn"
+
+                                            data-deposit-id="{{ dep.deposit_id }}"
+                                            onclick="addSavedDepositToExcel(this.dataset.depositId, this)" 
+                                            title="Add this saved cheque deposit directly to Excel"
+
+                                        >
+
+                                            <i class="fas fa-file-excel"></i>
+
+                                            <span>Add to Excel</span>
+
+                                        </button>
+
+                                    </div>
+
+                                {% endif %}
+
+                            </td>
+
+                        </tr>
+
+                    {% endfor %}
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            {% else %}
+
+            <div class="cheque-list-empty"><i class="fas fa-money-check"></i><p>No cheque deposits saved for this month yet.</p></div>
+
+            {% endif %}
+
+        </section>
+
+        {% endif %}
+
+    </div>
+
+</div>
+
+
+
+<!-- Professional cheque delete confirmation -->
+<div id="deleteChequeModal" class="modal">
+    <div class="modal-content small-modal">
+        <div class="modal-icon"><i class="fas fa-trash-alt"></i></div>
+        <h3>Delete Cheque Deposit</h3>
+        <p id="deleteChequeMessage">Are you sure you want to delete this cheque deposit?</p>
+        <div class="modal-buttons">
+            <button type="button" class="btn-danger" onclick="confirmDeleteDeposit()">
+                <i class="fas fa-trash-alt"></i> Delete
+            </button>
+            <button type="button" class="btn-secondary" onclick="closeDeleteDepositModal()">
+                <i class="fas fa-times"></i> Cancel
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+
+const existingDeposits = Array.from(
+    document.querySelectorAll('.edit-icon-btn[data-deposit]')
+).map(button => {
+    try {
+        return JSON.parse(button.dataset.deposit || '{}');
+    } catch (error) {
+        console.error('Could not parse saved cheque deposit data:', error);
+        return {};
+    }
+}).filter(dep => dep && dep.deposit_id);
+
+let selectedImageFile = null;
+let scanId = 0;
+let saving = false;
+const manual = new Set();
+const autoFields = new Set();
+document.getElementById('chequeForm')?.addEventListener('input', e => {
+    manual.add(e.target.id);
+    autoFields.delete(e.target.id);
+});
+
+function stopScan() {
+    scanId++;
+    const progress = document.getElementById('ocrProgressWrap');
+    if (progress) progress.style.display = 'none';
+}
+function suggest(id, value) {
+    const field = document.getElementById(id);
+    if (!field || manual.has(id) || (field.value && !autoFields.has(id))) return;
+    field.value = value || '';
+    if (field.value) autoFields.add(id);
+}
+
+let currentSavedDepositId = '';
+
+
+
+function updateDate() {
+
+    const el = document.getElementById('currentDate');
+
+    if (el) el.textContent = new Date().toLocaleDateString('en-US', {weekday:'long', year:'numeric', month:'long', day:'numeric'});
+
+}
+
+
+
+function toggleSidebar() {
+
+    const sidebar = document.querySelector('.sidebar');
+
+    if (sidebar) sidebar.classList.toggle('active');
+
+}
+
+
+
+function setField(id, value) {
+
+    const el = document.getElementById(id);
+
+    if (el && value !== undefined && value !== null && String(value).trim() !== '') el.value = value;
+
+}
+
+
+
+function applyOCRResult(data) {
+
+    suggest('chequeDate', data.date);
+
+    suggest('chequeTime', data.time);
+
+    suggest('transactionId', data.transaction_id);
+
+    suggest('location', data.location);
+
+    suggest('accountNumber', data.account_number);
+
+    suggest('accountName', data.account_name);
+
+    suggest('nicNumber', data.nic_number);
+
+    suggest('contactNumber', data.contact_number);
+
+    suggest('referenceNumber', data.reference_number);
+
+    suggest('chequeNo', data.cheque_no);
+
+    suggest('bank', data.bank);
+
+    suggest('branch', data.branch);
+
+    suggest('chequeAmount', data.amount);
+
+}
+
+
+
+async function runOCR() {
+
+    if (!selectedImageFile || saving) return;
+    const run = ++scanId;
+
+    if (!window.Tesseract) {
+
+        showChequeMessage('OCR unavailable. Enter the details manually and save.', 'error');
+
+        return;
+
+    }
+
+    const wrap = document.getElementById('ocrProgressWrap');
+
+    const bar = document.getElementById('ocrProgressBar');
+
+    const status = document.getElementById('ocrStatus');
+
+    const percent = document.getElementById('ocrPercent');
+
+    wrap.style.display = 'block';
+
+    bar.style.width = '0%';
+
+    status.textContent = 'Reading slip...';
+
+    try {
+
+        const image = await prepareSlip(selectedImageFile);
+        if (run !== scanId) return;
+        const base = location.origin + '/static/ocr';
+        const options = {
+            workerPath: base + '/worker.min.js',
+            workerBlobURL: false,
+            corePath: base + '/tesseract-core-lstm.wasm.js',
+            langPath: base,
+
+            logger: m => {
+                if (run !== scanId) return;
+
+                if (typeof m.progress === 'number') {
+
+                    const p = Math.round(m.progress * 100);
+
+                    bar.style.width = p + '%';
+
+                    percent.textContent = p + '%';
+
+                }
+
+                if (m.status) status.textContent = m.status.replace(/_/g, ' ');
+
+            }
+
+        };
+        const result = await Tesseract.recognize(image, 'eng', options);
+        if (run !== scanId) return;
+        const text = result.data.text || '';
+
+        const parsed = parseOCRText(text);
+        // A photographed receipt can have shadows or desk texture at the edges.
+        // Only accept the retry total if the full image also contains that value.
+        if (!parsed.amount && image instanceof HTMLCanvasElement && !manual.has('chequeAmount')) {
+            const center = document.createElement('canvas');
+            center.width = image.width * 0.8;
+            center.height = image.height;
+            center.getContext('2d').drawImage(image, -image.width * 0.1, 0);
+            try {
+                const retry = await Tesseract.recognize(center, 'eng', options);
+                const amount = parseOCRText(retry.data.text || '').amount;
+                if (amount && text.replace(/,/g,'').split(/[^\d.]+/).includes(amount)) {
+                    parsed.amount = amount;
+                }
+            } catch { /* Keep the full-image suggestions available. */ }
+            if (run !== scanId) return;
+        }
+        suggest('rawText', text);
+        if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(parsed.amount || '') &&
+            !/^\d{1,3}(?:,\d{3}){1,3}(?:\.\d{1,2})?$/.test(parsed.amount || '')) parsed.amount='';
+        applyOCRResult(parsed);
+
+        status.textContent = 'OCR complete - review the fields before saving';
+
+        percent.textContent = '100%';
+
+        bar.style.width = '100%';
+
+        if (!parsed.date || !parsed.amount) {
+            status.textContent = 'Check the date and amount. You can save manually.';
+            showChequeMessage('Some details could not be read. Enter them manually before saving.', 'error');
+        } else showChequeMessage('Check the extracted details before saving.', 'success');
+
+    } catch (err) {
+
+        if (run !== scanId) return;
+        status.textContent = 'OCR failed';
+
+        showChequeMessage('Could not read this image automatically. You can still enter the details manually.', 'error');
+
+    }
+
+}
+
+
+
+const imageInput = document.getElementById('slipImage');
+
+if (imageInput) {
+
+    imageInput.addEventListener('change', function() {
+
+        stopScan();
+        for (const id of autoFields) document.getElementById(id).value = '';
+        autoFields.clear();
+        selectedImageFile = this.files && this.files[0] ? this.files[0] : null;
+
+        if (!selectedImageFile) return;
+
+        const preview = document.getElementById('slipPreview');
+
+        preview.src = URL.createObjectURL(selectedImageFile);
+
+        preview.style.display = 'block';
+
+        document.getElementById('uploadPrompt').style.display = 'none';
+
+        document.getElementById('rerunOcrBtn').disabled = false;
+
+        runOCR();
+
+    });
+
+}
+
+
+
+function buildFormData() {
+
+    const form = document.getElementById('chequeForm');
+
+    const fd = new FormData(form);
+
+    fd.set('deposit_id',currentSavedDepositId || '');
+    fd.set('allow_details_only', '1');
+    if (selectedImageFile && selectedImageFile.size <= 9*1024*1024)
+        fd.set('slip_image', selectedImageFile);
+
+    return fd;
+
+}
+
+
+
+async function saveDeposit(addExcel) {
+
+    const date = document.getElementById('chequeDate').value;
+
+    const amount = document.getElementById('chequeAmount').value.trim();
+
+    if (!date) {
+
+        showChequeMessage('Please enter the deposit date.', 'error');
+
+        return;
+
+    }
+
+    if (!amount) {
+
+        showChequeMessage('Please enter the deposit amount.', 'error');
+
+        return;
+
+    }
+
+    if (saving) return;
+    saving = true;
+    stopScan();
+    const fd = buildFormData();
+    const controls = document.querySelectorAll('#chequeForm :enabled, #slipImage:enabled, #rerunOcrBtn:enabled, [onclick^="editDepositFromButton"]:enabled');
+    controls.forEach(el => el.disabled = true);
+    let skipped = Boolean(selectedImageFile && !fd.has('slip_image'));
+    let saved = false;
+    try {
+        // Text-only submissions do not need the multipart upload path.
+        const submit = body => fetch('/save_cheque_deposit', {method:'POST', body});
+        let res = await submit(fd.has('slip_image') ? fd : new URLSearchParams(fd));
+        // The server commits only successful responses. Keep the same record
+        // revision and never retry ambiguous network failures or conflicts.
+        if (fd.has('slip_image') && (res.status === 413 ||
+                (res.status === 500 && !res.headers.has('X-UTA-Version')))) {
+            fd.delete('slip_image');
+            skipped = true;
+            res = await submit(new URLSearchParams(fd));
+        }
+        const data = await res.json();
+        if (!data.success) throw new Error(data.message || 'Save failed');
+        saved = true;
+        skipped = skipped || data.image_skipped;
+        currentSavedDepositId = data.deposit_id;
+        document.getElementById('depositId').value = data.deposit_id;
+        let message = data.message;
+        if (addExcel) {
+            const excelRes = await fetch('/add_cheque_deposit_to_excel', {
+                method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({deposit_id:data.deposit_id})
+            });
+            const excelData = await excelRes.json();
+            if (!excelData.success) throw new Error(excelData.message || 'Excel update failed');
+            message = excelData.message;
+        }
+        if (skipped) {
+            sessionStorage.setItem('uta-slip-warning', data.deposit.image_filename
+                ? 'Details saved. The new image could not be attached. The previous image was kept.'
+                : 'Details saved without an image. Use Edit to attach a readable image later.');
+        }
+        showChequeMessage(message, 'success');
+        setTimeout(() => window.location.reload(), 900);
+    } catch (err) {
+        const prefix = saved ? 'Deposit saved' + (skipped ? ' without the new image' : '') + '. Check Excel before retrying. ' : '';
+        showChequeMessage(prefix + (err.message || 'Unable to save cheque deposit.'), 'error');
+        controls.forEach(el => el.disabled = false);
+        saving = false;
+    }
+}
+
+function editDepositFromButton(button) {
+    try {
+        const dep = JSON.parse(button.dataset.deposit || '{}');
+        editDeposit(dep);
+    } catch (error) {
+        console.error(error);
+        showChequeMessage('Could not open this saved cheque deposit.', 'error');
+    }
+}
+
+function editDeposit(dep) {
+    clearChequeForm();
+
+    currentSavedDepositId = dep.deposit_id || '';
+
+    document.getElementById('depositId').value = dep.deposit_id || '';
+
+    setField('chequeDate', dep.date); setField('chequeTime', dep.time); setField('transactionId', dep.transaction_id);
+
+    setField('location', dep.location); setField('accountNumber', dep.account_number); setField('accountName', dep.account_name);
+
+    setField('nicNumber', dep.nic_number); setField('contactNumber', dep.contact_number); setField('referenceNumber', dep.reference_number);
+
+    setField('chequeNo', dep.cheque_no); setField('bank', dep.bank); setField('branch', dep.branch); setField('chequeAmount', dep.amount);
+
+    document.getElementById('notes').value = dep.notes || '';
+
+    document.getElementById('rawText').value = dep.raw_text || '';
+
+    if (dep.image_filename) {
+
+        const preview = document.getElementById('slipPreview');
+
+        preview.src = `/cheque_deposit_image/${encodeURIComponent(dep.deposit_id)}`;
+
+        preview.style.display = 'block';
+
+        document.getElementById('uploadPrompt').style.display = 'none';
+
+    }
+
+    window.scrollTo({top:0, behavior:'smooth'});
+
+    showChequeMessage('Editing ' + dep.deposit_id, 'success');
+
+}
+
+
+
+
+
+async function addSavedDepositToExcel(depositId, button) {
+
+    if (!depositId || !button || button.disabled) return;
+
+
+
+    const originalHtml = button.innerHTML;
+
+    button.disabled = true;
+
+    button.classList.add('loading');
+
+    button.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Adding...</span>';
+
+
+
+    try {
+
+        const response = await fetch('/add_cheque_deposit_to_excel', {
+
+            method: 'POST',
+
+            headers: {'Content-Type': 'application/json'},
+
+            body: JSON.stringify({deposit_id: depositId})
+
+        });
+
+
+
+        const data = await response.json();
+
+
+
+        if (!response.ok || !data.success) {
+
+            throw new Error(data.message || 'Unable to add this deposit to Excel.');
+
+        }
+
+
+
+        const cell = button.closest('.saved-cheque-excel-cell');
+
+        if (cell) {
+
+            cell.innerHTML = '<span class="excel-status added"><i class="fas fa-check"></i> Added</span>';
+
+        }
+
+
+
+        showChequeMessage(data.message || 'Added to Excel successfully.', 'success');
+
+    } catch (error) {
+
+        button.disabled = false;
+
+        button.classList.remove('loading');
+
+        button.innerHTML = originalHtml;
+
+        showChequeMessage(error.message || 'Unable to add this deposit to Excel.', 'error');
+
+    }
+
+}
+
+
+
+let pendingChequeDeleteId = '';
+
+function openDeleteDepositModal(id) {
+    if (!id) return;
+    pendingChequeDeleteId = id;
+    const message = document.getElementById('deleteChequeMessage');
+    if (message) {
+        message.innerHTML = `Delete <strong>${id}</strong>? This removes the cheque deposit slip only. The Accounts transaction will remain.`;
+    }
+    const modal = document.getElementById('deleteChequeModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeDeleteDepositModal() {
+    pendingChequeDeleteId = '';
+    const modal = document.getElementById('deleteChequeModal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function confirmDeleteDeposit() {
+    const id = pendingChequeDeleteId;
+    if (!id) return;
+
+    try {
+        const res = await fetch('/delete_cheque_deposit', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({deposit_id:id})
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.message || 'Delete failed');
+        }
+        closeDeleteDepositModal();
+        showChequeMessage(data.message || 'Cheque deposit deleted.', 'success');
+        setTimeout(() => window.location.reload(), 650);
+    } catch (error) {
+        closeDeleteDepositModal();
+        showChequeMessage(error.message || 'Delete failed', 'error');
+    }
+}
+
+
+
+function downloadCurrentPdf() {
+
+    const id = document.getElementById('depositId').value.trim();
+
+    const exists = existingDeposits.some(d => d.deposit_id === id) || currentSavedDepositId === id;
+
+    if (!id || !exists) {
+
+        showChequeMessage('Save the deposit first, then download the PDF.', 'error');
+
+        return;
+
+    }
+
+    window.location.href = '/cheque_deposit_pdf/' + encodeURIComponent(id);
+
+}
+
+
+
+function clearChequeForm() {
+    stopScan();
+    manual.clear();
+    autoFields.clear();
+    imageInput.value = '';
+
+    document.getElementById('chequeForm').reset();
+
+    document.getElementById('depositId').value = '{{ next_deposit_id }}';
+
+    selectedImageFile = null; currentSavedDepositId = '';
+
+    const preview = document.getElementById('slipPreview');
+
+    preview.src = ''; preview.style.display = 'none';
+
+    document.getElementById('uploadPrompt').style.display = 'flex';
+
+    document.getElementById('ocrProgressWrap').style.display = 'none';
+
+    document.getElementById('rerunOcrBtn').disabled = true;
+
+}
+
+
+
+function showChequeMessage(message, type) {
+
+    const el = document.getElementById('chequeMessage');
+
+    if (!el) return;
+
+    el.className = 'message ' + type;
+
+    el.textContent = message;
+
+    el.style.display = 'block';
+
+}
+
+
+
+const slipWarning = sessionStorage.getItem('uta-slip-warning');
+if (slipWarning && document.getElementById('chequeMessage')) {
+    sessionStorage.removeItem('uta-slip-warning');
+    showChequeMessage(slipWarning, 'success');
+}
+// When Edit is clicked from View Records, load that saved deposit automatically.
+const requestedEditId = new URLSearchParams(window.location.search).get('edit');
+if (requestedEditId) {
+    const requestedDeposit = existingDeposits.find(dep => dep.deposit_id === requestedEditId);
+    if (requestedDeposit) {
+        setTimeout(() => editDeposit(requestedDeposit), 120);
+    }
+}
+
+window.addEventListener('click', (event) => {
+    const modal = document.getElementById('deleteChequeModal');
+    if (event.target === modal) closeDeleteDepositModal();
+});
+
+window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeDeleteDepositModal();
+});
+
+updateDate();
+
+
+
+</script>
+
+</body>
+
+</html>
