@@ -102,6 +102,10 @@ function addItem(description = '', quantity = 1, price = 0) {
 }
 
 function removeItem(button) {
+    if (document.querySelectorAll('#itemsBody tr').length <= 1) {
+        showInvoiceToast('Keep at least one payment item. Edit this row or add another first.', 'error');
+        return;
+    }
     const row = button.closest('tr');
     if (row) row.remove();
     calculateTotals();
