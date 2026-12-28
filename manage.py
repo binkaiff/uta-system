@@ -52,8 +52,9 @@ def main():
     recover = cmd.add_parser("restore")
     recover.add_argument("file")
     recover.add_argument("--offline", action="store_true", required=True)
+    cmd.add_parser("install-marks").add_argument("archive")
     args = parser.parse_args()
-    if args.action in ("run", "status", "backup", "daily") and not st.DB.exists():
+    if args.action in ("run", "status", "backup", "daily", "install-marks") and not st.DB.exists():
         raise SystemExit("No database found. Upgrade the old data first or set up a new account for a blank installation.")
     if args.action == "run":
         os.environ["UTA_LOCAL_HTTP"] = "1"
@@ -74,6 +75,26 @@ def main():
             raise ValueError("Passwords do not match")
         st.user(username, role, pwd)
         print("Account ready:", username, role)
+    elif args.action == "install-marks":
+        import zipfile
+        from io import BytesIO
+        from uta import signatures
+        with zipfile.ZipFile(Path(args.archive).expanduser()) as archive:
+            names = {"signature.webp": 1, "seal.webp": "seal"}
+            if sorted(archive.namelist()) != sorted(names) or any(
+                item.file_size > 10000000 for item in archive.infolist()
+            ):
+                raise SystemExit("Expected the private signature and seal archive.")
+            marks = {slot: archive.read(name) for name, slot in names.items()}
+        print("Backup:", st.snapshot("before-marks"))
+        with closing(st.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            for slot, raw in marks.items():
+                signatures.replace(db, slot, BytesIO(raw))
+            db.execute("UPDATE meta SET v=CAST(v AS INTEGER)+1 WHERE k='revision'")
+            db.execute("INSERT INTO audit(actor,event,detail) VALUES(?,?,?)",
+                       ("operator", "install_marks", "Signature 1 and invoice seal"))
+        print("Installed signature 1 and seal in", st.DB)
     elif args.action == "disable":
         with closing(st.connect()) as db:
             db.execute("DELETE FROM users WHERE name=?", (args.username.lower(),))
