@@ -281,31 +281,62 @@ def draw(kind, d, printing):
                 t(x, y, v, min(8.8, step * 1.45), "B" if x == 137 else "R", N, True, w)
             box(8, 51.6 + (i + 1) * step, 129, 0.18, L)
         tag(8, 77, "AMOUNT IN WORDS")
-        marked = d.get("signatureVersion") or d.get("sealVersion")
-        if marked and pm.stringWidth(words, "B", 7.5) > 85*mm:
-            breaks = [i for i, ch in enumerate(words) if ch == " "]
-            cut = min(breaks, key=lambda i: abs(i-len(words)/2))
-            t(8, 80.6, words[:cut], 7.7, "B", width=85)
-            t(8, 84, words[cut+1:], 7.7, "B", width=85)
-        else:
-            t(8, 82, words, 9, "B", width=85 if marked else 127)
-        if d["note"]:
-            t(8, 87.5, "Note", 8, "B", blue)
-            t(16, 87.5, d["note"], 7.8, "R", width=76)
-        t(8, 93, "Thank you for your payment.", 6.5, "R", "#596A80")
         sealed = bool(d.get("sealVersion"))
-        center_x = 106.5 if sealed else 116
-        line_width = 24 if sealed else 42
+        count = 0
+        if sealed:
+            # Reserve x=68..92 mm for the stamp. Keep text left of x=66.
+            def wrap(text, font, size, width):
+                lines = []
+                for word in text.split():
+                    if lines and pm.stringWidth(lines[-1] + " " + word, font, size) <= width * mm:
+                        lines[-1] += " " + word
+                    else:
+                        lines.append(word)
+                return lines
+
+            for body_size in (7.8, 7.2, 6.7, 6.2):
+                amount_lines = wrap(words, "B", body_size, 58)
+                note_lines = wrap(d["note"], "R", body_size, 50)
+                count = len(amount_lines) + len(note_lines)
+                if count <= 5:
+                    break
+            else:
+                raise ValueError("Shorten the note to fit beside the invoice seal.")
+            y = 82 if count <= 2 else 80.2
+            for line in amount_lines:
+                t(8, y, line, 9 if len(amount_lines) == 1 else body_size, "B", width=58)
+                y += 2.85
+            if note_lines:
+                y = max(y, 87.5) if len(note_lines) == 1 else y
+                t(8, y, "Note", body_size, "B", blue, width=7)
+                for line in note_lines:
+                    t(16, y, line, body_size, "R", width=50)
+                    y += 2.85
+        else:
+            marked = d.get("signatureVersion")
+            if marked and pm.stringWidth(words, "B", 7.5) > 85*mm:
+                breaks = [i for i, ch in enumerate(words) if ch == " "]
+                cut = min(breaks, key=lambda i: abs(i-len(words)/2))
+                t(8, 80.6, words[:cut], 7.7, "B", width=85)
+                t(8, 84, words[cut+1:], 7.7, "B", width=85)
+            else:
+                t(8, 82, words, 9, "B", width=85 if marked else 127)
+            if d["note"]:
+                t(8, 87.5, "Note", 8, "B", blue)
+                t(16, 87.5, d["note"], 7.8, "R", width=76)
+        t(8, 93.6 if sealed and count == 5 else 93, "Thank you for your payment.", 6.5, "R", "#596A80")
+        center_x = 116
+        line_width = 42
         box(center_x - line_width / 2, 87, line_width, 0.23, G)
         label = "Authorized signature"
-        size = 6.6 if sealed else 7.9
+        size = 7.9
         t(center_x - pm.stringWidth(label, "R", size) / (2 * mm), 92.6, label, size, "R", G)
         signature(center_x, 87, 13.7, line_width - 1)
         if sealed:
             from . import signatures
             from reportlab.lib.utils import ImageReader
             stamp = ImageReader(signatures.ink(d["sealVersion"]))
-            c.drawImage(stamp, 120*mm, (h-89.5)*mm, 18*mm, 16*mm,
+            c.drawImage(stamp, 68*mm, (h-91.8)*mm, 24*mm, 19*mm,
                         preserveAspectRatio=True, anchor="c", mask="auto")
         c.restoreState()
         t(151, 17, "Invoice", 22, "B", blue)
