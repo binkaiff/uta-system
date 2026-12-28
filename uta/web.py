@@ -58,6 +58,16 @@ from decimal import Decimal
 from pathlib import Path
 from . import paperwork
 
+# storage.bind supplies these paths for each temporary Accounts workspace
+# and during migration. Never fall back to the project's legacy data files.
+EXCEL_DIR: str
+CHEQUE_UPLOAD_DIR: str
+BACKUP_DIR: str
+DELETED_MONTHS_DIR: str
+MONTHS_FILE: str
+CHEQUE_DEPOSITS_FILE: str
+BACKUP_MONTHS_FILE: str
+
 guard.install(app, sys.modules[__name__])
 CHEQUE_SECTION_MARKER = "CHEQUE DEPOSITS"
 ALLOWED_CHEQUE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
