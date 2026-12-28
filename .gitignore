@@ -35,3 +35,12 @@ uta/assets/initial-signature.webp
 *.swp
 *.sqlite*
 *.bak
+
+.venv*/
+__MACOSX/
+*.patch
+**/signature.webp
+**/seal.webp
+**/Signature.png
+**/Stamp.png
+**/private-marks/
