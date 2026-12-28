@@ -4454,7 +4454,8 @@ def signature_options():
             signatures.replace(g.db, slot, upload.stream)
         except ValueError as exc:
             return guard.fail(str(exc))
-    return jsonify(success=True, slots=[signatures.current(i) for i in (1, 2)])
+    return jsonify(success=True, slots=[signatures.current(i) for i in (1, 2)],
+                   sealVersion=signatures.current("seal"))
 
 
 @app.get("/api/candidate/signatures/<int:slot>")
