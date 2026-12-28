@@ -19,7 +19,8 @@ def prepare(stream):
                 raise ValueError("Use a dark signature on a white background.")
             alpha = ImageOps.invert(gray.crop(bounds)).point(lambda p: 0 if p < 23 else p)
             alpha.thumbnail((1000, 600))
-            mark = Image.new("RGBA", alpha.size, "black")
+            # Retain the original ink colour and remove white paper.
+            mark = bg.crop(bounds).convert("RGB").resize(alpha.size, Image.Resampling.LANCZOS)
             mark.putalpha(alpha)
             buf = BytesIO()
             mark.save(buf, "PNG")
@@ -44,6 +45,19 @@ def current(slot):
     return row[0] if row else None
 
 def selection(kind, data, doc_id):
+    choice = _signature(kind, data, doc_id)
+    if kind == "invoice":
+        seal = data.get("sealVersion") or None
+        if seal and seal != current("seal"):
+            import json
+            row = g.db.execute("SELECT data FROM docs WHERE kind='invoice' AND id=?", (doc_id,)).fetchone()
+            if not row or json.loads(row[0]).get("sealVersion") != seal:
+                raise ValueError("Seal changed. Remove it and select it again.")
+        choice["sealVersion"] = seal
+    return choice
+
+
+def _signature(kind, data, doc_id):
     slot = data.get("signatureSlot")
     if not slot:
         return {"signatureSlot": None, "signatureVersion": None}
