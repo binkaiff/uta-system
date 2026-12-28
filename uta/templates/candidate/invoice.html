@@ -104,6 +104,7 @@
 
                 <div class="form-actions">
                     {% include '_sign.html' %}
+                    <button type="button" class="choose-sign" id="chooseSeal" aria-pressed="false">Add Seal</button>
                     <button type="button" class="btn-secondary" onclick="resetForm()">
                         <i class="fas fa-rotate-left"></i> Reset
                     </button>
@@ -142,8 +143,8 @@
 window.UTA_LOGO_URL = "{{ url_for('static', filename='invoice_logo.png') }}";
 </script>
 <script>window.UTA_DRAFT_USER = document.body.dataset.utaDraftUser || "";</script>
-<script src="/static/signatures.js"></script>
-<script src="{{ url_for('static', filename='candidate_tab_drafts.js') }}?v=2"></script>
-<script src="{{ url_for('static', filename='candidate_invoice.js') }}?v=3"></script>
+<script src="/static/signatures.js?v=4"></script>
+<script src="{{ url_for('static', filename='candidate_tab_drafts.js') }}?v=4"></script>
+<script src="{{ url_for('static', filename='candidate_invoice.js') }}?v=4"></script>
 </body>
 </html>
