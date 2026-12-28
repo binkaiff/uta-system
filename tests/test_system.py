@@ -245,6 +245,27 @@ class Test(unittest.TestCase):
         self.send(route, dict(slot="2", file=(io.BytesIO(b"x"), "s.png")), 403, form=True)
         self.assertEqual(self.c.get(route).json["slots"][1], second)
 
+    def test_invoice_seal(self):
+        self.login("manager", "candidate")
+        with st.closing(st.connect()) as db:
+            signatures.replace(db, "seal", io.BytesIO(sample.getvalue()))
+        seal = self.c.get("/api/candidate/signatures").json["sealVersion"]
+        self.assertTrue(seal)
+        route = "/api/candidate/invoices"
+        self.send(route, dict(inv, sealVersion="invalid"), 400)
+        doc = self.send(route, dict(inv, signatureSlot=1, sealVersion=seal)).json["invoice"]
+        self.assertEqual(doc["sealVersion"], seal)
+        proof = "/api/candidate/document/invoice"
+        preview = self.send(proof, doc).data
+        self.assertNotEqual(preview, self.send(proof, dict(doc, sealVersion=None)).data)
+        self.assertEqual(self.send(proof+"?format=pdf", doc).mimetype, "application/pdf")
+        with st.closing(st.connect()) as db:
+            db.execute("DELETE FROM meta WHERE k='slot:seal'")
+        self.assertEqual(preview, self.send(proof, doc).data)
+        changed = self.send(route+"/"+str(doc["id"]), dict(doc, sealVersion=None), method="PUT")
+        self.assertIsNone(changed.json["invoice"]["sealVersion"])
+        self.send(proof, doc, 400)
+
     def test_signed_print(self):
         self.login("staff", "candidate")
         for kind, body, bounds in [("salary",sal,(13,112,63,131)),("invoice",inv,(95,73,141,88))]:
