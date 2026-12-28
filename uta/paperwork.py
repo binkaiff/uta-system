@@ -97,6 +97,7 @@ def clean(kind, data, strict=True):
         if total >= 10**12:
             raise ValueError("Total exceeds the supported print range.")
         parsed["signatureVersion"] = data.get("signatureVersion")
+        parsed["sealVersion"] = data.get("sealVersion") if inv else None
         parsed["items"] = items
         if inv:
             parsed.update(subtotal=float(total), grandTotal=float(total), vat=0)
@@ -184,12 +185,12 @@ def draw(kind, d, printing):
             w * mm,
         )
 
-    def signature(x, bottom, height):
+    def signature(x, bottom, height, width=38):
         if d.get("signatureVersion"):
             from . import signatures
             from reportlab.lib.utils import ImageReader
             image = ImageReader(signatures.ink(d["signatureVersion"]))
-            c.drawImage(image, (x-19)*mm, (h-bottom)*mm, 38*mm, height*mm,
+            c.drawImage(image, (x-width/2)*mm, (h-bottom)*mm, width*mm, height*mm,
                         preserveAspectRatio=True, anchor="s", mask="auto")
 
     date = datetime.fromisoformat(d["date"]).strftime("%d %b %Y")
@@ -280,20 +281,32 @@ def draw(kind, d, printing):
                 t(x, y, v, min(8.8, step * 1.45), "B" if x == 137 else "R", N, True, w)
             box(8, 51.6 + (i + 1) * step, 129, 0.18, L)
         tag(8, 77, "AMOUNT IN WORDS")
-        if d.get("signatureVersion") and pm.stringWidth(words, "B", 7.5) > 85*mm:
+        marked = d.get("signatureVersion") or d.get("sealVersion")
+        if marked and pm.stringWidth(words, "B", 7.5) > 85*mm:
             breaks = [i for i, ch in enumerate(words) if ch == " "]
             cut = min(breaks, key=lambda i: abs(i-len(words)/2))
             t(8, 80.6, words[:cut], 7.7, "B", width=85)
             t(8, 84, words[cut+1:], 7.7, "B", width=85)
         else:
-            t(8, 82, words, 9, "B", width=85 if d.get("signatureVersion") else 127)
+            t(8, 82, words, 9, "B", width=85 if marked else 127)
         if d["note"]:
             t(8, 87.5, "Note", 8, "B", blue)
             t(16, 87.5, d["note"], 7.8, "R", width=76)
         t(8, 93, "Thank you for your payment.", 6.5, "R", "#596A80")
-        box(95, 87, 42, 0.23, G)
-        t(102, 92.6, "Authorized signature", 7.9, "R", G)
-        signature(116, 86.7, 13.7)
+        sealed = bool(d.get("sealVersion"))
+        center_x = 106.5 if sealed else 116
+        line_width = 24 if sealed else 42
+        box(center_x - line_width / 2, 87, line_width, 0.23, G)
+        label = "Authorized signature"
+        size = 6.6 if sealed else 7.9
+        t(center_x - pm.stringWidth(label, "R", size) / (2 * mm), 92.6, label, size, "R", G)
+        signature(center_x, 87, 13.7, line_width - 1)
+        if sealed:
+            from . import signatures
+            from reportlab.lib.utils import ImageReader
+            stamp = ImageReader(signatures.ink(d["sealVersion"]))
+            c.drawImage(stamp, 120*mm, (h-89.5)*mm, 18*mm, 16*mm,
+                        preserveAspectRatio=True, anchor="c", mask="auto")
         c.restoreState()
         t(151, 17, "Invoice", 22, "B", blue)
         t(151, 24, d["invoiceNo"], 12, "M", width=49)
