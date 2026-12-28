@@ -1,4 +1,4 @@
-"""One physical-size PDF layout per document. Preview is a raster of that exact PDF."""
+"""Render the screen preview and A4 PDF with print-only invoice margins."""
 
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.units import mm
@@ -235,12 +235,20 @@ def draw(kind, d, printing):
         for i in range(39):
             box(145, i * 2.55, 0.27, 1.4, "#9DACE3")
         c.saveState()
-        c.translate(-6 * mm, -3.4 * mm)
-        c.scale(1.06, 1.075)
-        logo(4, 3.5, 22)
-        t(26, 11.5, "U.T.A. Manpower Service", 14, "B")
+        if printing:
+            # Keep the first table column at 4 mm on A4 and the divider at 145 mm.
+            c.translate(-4.36 * mm, -3.4 * mm)
+            c.scale(1.047, 1.075)
+            logo(7, 4.4, 20)
+            header_x = 28
+        else:
+            c.translate(-6 * mm, -3.4 * mm)
+            c.scale(1.06, 1.075)
+            logo(4, 3.5, 22)
+            header_x = 26
+        t(header_x, 11.5, "U.T.A. Manpower Service", 14, "B")
         t(
-            26,
+            header_x,
             16.1,
             "557, Main Street Kalmunaikudy-14    •    SLBFE Licence No. 2179",
             7.5,
@@ -248,7 +256,7 @@ def draw(kind, d, printing):
             G,
         )
         t(
-            26,
+            header_x,
             20.6,
             "utams1988@gmail.com    /    077 773 3682    /    077 861 3271",
             7.5,
@@ -339,6 +347,9 @@ def draw(kind, d, printing):
             c.drawImage(stamp, 68*mm, (h-91.8)*mm, 24*mm, 19*mm,
                         preserveAspectRatio=True, anchor="c", mask="auto")
         c.restoreState()
+        c.saveState()
+        if printing:
+            c.translate(3.5 * mm, 0)
         t(151, 17, "Invoice", 22, "B", blue)
         t(151, 24, d["invoiceNo"], 12, "M", width=49)
         tag(151, 34, "ISSUE DATE")
@@ -350,6 +361,7 @@ def draw(kind, d, printing):
         tag(151, 59, "TOTAL AMOUNT", blue)
         t(151, 66, "LKR", 10, "B", blue)
         t(151, 76, format(total, ",.2f"), 26, "B", N, width=49)
+        c.restoreState()
         c.saveState()
         clip = c.beginPath()
         clip.rect(145.4 * mm, 0, 64.6 * mm, 20 * mm)
