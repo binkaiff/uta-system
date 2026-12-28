@@ -28,6 +28,10 @@
         if (!data || typeof data !== 'object') return;
         if (new URLSearchParams(location.search).has('edit') && !window.confirm('Restore your unsaved edits in this tab? Cancel to use the saved document.')) {clear();return;}
         try {
+            // Restore an explicit removal too. Older drafts may have no selection field.
+            if (Object.prototype.hasOwnProperty.call(data, 'signatureSlot')) {
+                signing.load(data);
+            }
             if (scope === 'invoice') {
                 document.getElementById('invNumber').value=data.invoiceNo||'';
                 document.getElementById('invoiceNote').value=data.note||'';
