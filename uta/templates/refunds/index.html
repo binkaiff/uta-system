@@ -1,13 +1,85 @@
-{% extends 'refunds/base.html' %}
-{% block body %}
-<div class="top"><div><small>SLBFE · {{batches|length}} BATCHES</small><h2>{{period or 'All claims'}}</h2></div><button onclick="document.getElementById('create').showModal()">+ New claim batch</button></div>
-<dialog id="create"><button class="close soft" onclick="this.closest('dialog').close()">Close</button><h2>New claim batch</h2>
-<form method="post" action="/refunds/create"><label>Batch name<input required name="title" placeholder="December 2026 · Claim 01"></label>
-<label>Claim date<input type="date" required name="claim_date" max="{{today}}" value="{{today}}"></label>{{upload('Claim')}}<button>Create batch</button></form></dialog>
-{{cards(stats)}}
-<section class="paper"><h2>Saved batches</h2><p>{{unmatched}} unmatched statement rows across these batches. Open a batch to review.</p>
-<div class="scroll"><table><thead><tr><th>Batch</th><th>Date</th><th>Claims</th><th>Received</th><th>Pending</th><th>Review</th><th>Cleared LKR</th></tr></thead><tbody>
-{% for b in batches %}<tr><td><a href="/refunds/batch/{{b.id}}/">{{b.title}}</a><small>{{b.id}}</small></td><td>{{b.claim_date}}</td><td>{{b.stats.total}}</td><td>{{b.stats.counts['Received']}}</td><td>{{b.stats.counts['Pending']}}</td><td>{{b.stats.counts['Review']}}</td><td>{{b.stats.cleared|lkr}}</td></tr>{% else %}<tr><td colspan="7">Create your first claim batch to get started.</td></tr>{% endfor %}
-</tbody></table></div></section>
-{{registry(claims,states,status,period,view)}}
-{% endblock %}
+{% from '_workspace.html' import start with context %}
+{% macro btn(icon,label) %}<i class="fas fa-{{icon}}"></i> {{label}}{% endmacro %}
+{% macro restore(route) %}
+<form action="/refunds/{{route}}/restore" method="post"><button>{{btn('rotate-left','Restore')}}</button></form>
+{% endmacro %}
+{% macro fields(f=None) %}
+<label>File name<input name="title" maxlength="120" required value="{{f.title if f else ''}}" placeholder="December Refund 01"></label>
+<label>Claim date<input name="claim_date" type="date" max="{{today}}" required value="{{f.claim_date if f else today}}"></label>
+<label>Notes <small>Optional</small><textarea maxlength="800" name="notes">{{(f.notes or '') if f else ''}}</textarea></label>
+{% endmacro %}
+{% macro upload() %}
+<label>Original claim PDF or image · 9 MB max<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg"></label>
+<label>Manual rows <small>Optional · override automatic extraction</small><textarea name="rows" placeholder="Slip | Name | Passport&#10;One recruit per line"></textarea></label>
+{% endmacro %}
+{% macro close() %}<button class="close" type="button" aria-label="Close" onclick="this.closest('dialog').close()">×</button>{% endmacro %}
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="uta-session" content="{{session.csrf}}" data-version="{{uta_version()}}">
+<title>Refund Management · UTA</title>
+{% for css in ['style','workspace','fa/css/all.min','refunds'] %}<link rel="stylesheet" href="/static/{{css}}.css?v=track2">{% endfor %}
+<script src="/static/session.js"></script>
+</head><body class="workspace">{{start('Refund Management')}}
+<div class="rf" inert>
+<div class="line"><p>Check the SLBFE payment PDF, then tick Received for each matching recruit.</p><button class="primary" data-open="create">{{btn('plus','Add refund file')}}</button></div>
+<div id="rfstatus" role="status" hidden></div>
+<dialog id="create">{{close()}}<h2>Add refund file</h2><form method="post" action="/refunds/create">{{fields()}}{{upload()}}<button class="primary">Save refund file</button></form></dialog>
+<div class="cards">
+{% for title,num,path,ic,tone in [('Total claims',summary.total,'','file-lines','blue'),('Total received',summary.paid,'received','circle-check','green'),('Total pending',summary.pending,'pending','clock','amber'),('Current file pending',selected.pending if scope else '—','batch/'+selected.id+'/?status=Pending' if scope else '','hourglass-half','pink'),('Overdue > 30 days',summary.overdue,'overdue','triangle-exclamation','rose'),('Completion rate',summary.rate|string+'%','completed','chart-pie','purple')] %}
+<a class="box metric-rf {{tone}}" href="/refunds/{{path}}"><span>{{title}}</span><div class="line"><strong>{{num}}</strong><i class="fas fa-{{ic}}"></i></div></a>
+{% endfor %}</div>
+<nav class="tabs">{% for key,title,ic in [('home','All refunds','folder'),('pending','Pending','clock'),('received','Received','check'),('completed','Completed','circle-check'),('bin','Recycle bin','trash-can'),('history','History','clock-rotate-left')] %}
+<a class="{{'on' if view==key}}" href="/refunds/{{key if key!='home' else ''}}">{{btn(ic,title)}}</a>{% endfor %}</nav>
+{% if view=='bin' %}
+<section class="box pad"><h2>Recycle bin</h2><p>Restore a file first to recover its deleted rows. Slip numbers stay reserved.</p>
+{% for f in removed %}<div class="item"><div>{{f.title}} · {{f.deleted}}</div>{{restore('batch/'+f.id+'/file')}}</div>{% endfor %}
+{% for c in deleted %}<div class="item"><div>{{c.name}} · {{c.slip}} · {{c.title}}</div>{{restore('row/'+c.id|string)}}</div>{% endfor %}
+{% if not removed and not deleted %}<p>Recycle bin is empty.</p>{% endif %}</section>
+{% elif view=='history' %}
+<section class="box pad"><h2>Activity history</h2>
+{% for e in history %}<div class="item"><div><b>{{e.action}}</b> · {{e.title}} {{e.slip or ''}}</div><small>{{e.actor}} · {{e.at}} LK</small></div>{% else %}<p>No changes yet.</p>{% endfor %}</section>
+{% else %}
+<form class="filters" method="get" action="/refunds/{{view if view in ['pending','received','overdue','completed'] else ''}}">
+<input name="q" type="search" placeholder="Search all files by name, passport or slip" value="{{q}}" aria-label="Global search">
+<select name="period" aria-label="Year or month"><option value="">All dates</option>{% for p in periods %}<option {{'selected' if p==period}}>{{p}}</option>{% endfor %}</select>
+<button>{{btn('search','Search')}}</button><a class="button" href="{{request.path}}">{{btn('rotate-left','Reset')}}</a>
+<a class="button excel" href="?export=xlsx&amp;status={{status}}&amp;period={{period}}&amp;q={{q|urlencode}}">{{btn('file-excel','Export Excel')}}</a></form>
+<div class="layout {{'wide' if not scope and (view!='home' or q)}}">
+{% if scope or (view=='home' and not q) %}
+<section class="box files"><div class="line pad"><h2>{{'Completed' if view=='completed' else 'Refund files'}}</h2><small>{{files|length}} file{{"s" if files|length != 1}}</small></div>
+<div class="filelist">
+{% for f in files %}<a class="file {{'chosen' if f==selected}}" href="/refunds/batch/{{f.id}}/?period={{period}}">
+<div class="title"><i class="fas fa-file-pdf"></i><div><b>{{f.title}}</b><small>{{f.claim_date}}</small></div></div>
+<svg class="progress" width="100%" height="5" role="img" aria-label="{{f.rate}}% received">
+  <rect width="{{f.rate}}%" height="5" fill="#12a477"></rect>
+</svg><div class="line"><small>{{f.paid}} / {{f.total}} · {{f.rate}}%</small><small class="{{'ok' if f.complete else 'wait'}}">{{'Completed' if f.complete else (f.pending|string+' pending' if f.total else 'Check rows')}}</small></div></a>
+{% else %}<p class="pad">No files found.</p>{% endfor %}</div></section>
+{% endif %}
+<section class="box register">
+{% if scope %}
+{% set f=selected %}{% set path='/refunds/batch/'+f.id+'/' %}
+<div class="line pad"><div><h2>{{f.title}}</h2><p>{{f.claim_date}} · {{f.total}} claims · {{f.paid}} received</p>{% if f.notes %}<p>{{f.notes}}</p>{% endif %}</div>
+<div class="actions"><button data-open="more">{{btn('plus','Add rows')}}</button><button data-open="edit">{{btn('pen','Edit')}}</button>
+<form method="post" action="{{path}}file/delete" data-confirm="Move this entire file to the recycle bin?"><button class="danger" aria-label="Delete file">{{btn('trash','')}}</button></form></div></div>
+<dialog id="edit">{{close()}}<h2>Edit file</h2><form action="{{path}}file/edit" method="post">{{fields(f)}}<button class="primary">Save changes</button></form></dialog>
+<dialog id="more">{{close()}}<h2>Add rows to {{f.title}}</h2><form action="{{path}}add/Claim" id="Claim" method="post">{{upload()}}<button class="primary">Save rows</button></form></dialog>
+{% for d in docs %}{% set doc=path+'document/'+d.id|string %}
+<div class="doc"><a href="{{doc}}?view=1" target="_blank" rel="noopener">{{btn('file-pdf',d.name)}}</a><a href="{{doc}}">Download</a>
+<button class="scan" data-kind="Claim" data-pdf="{{1 if d.name.lower().endswith('.pdf') else 0}}" data-url="{{doc}}">Read scan</button></div>{% endfor %}
+{% if not f.claims %}<p class="pad">No rows extracted. Choose Read scan or Add rows.</p>{% endif %}
+{% else %}<div class="line pad"><h2>{{'Search results' if q else {'pending':'All pending refunds','received':'All received refunds','overdue':'Pending over 30 days','completed':'Completed files'}.get(view,'Refund claims')}}</h2><small>{{claims|length}} rows</small></div>{% endif %}
+<div class="line toolbar">{% if scope %}<div class="segments">{% for s in ['','Received','Pending'] %}<a class="{{'active' if s==status}}" href="?status={{s}}&amp;period={{period}}">{{s or 'All'}}</a>{% endfor %}</div>{% endif %}
+<button id="bulk" disabled>Mark received</button></div>
+<div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select pending rows"></th><th>Recruit / Passport</th><th>Bank slip</th><th>Status</th><th>Received</th><th>Edit</th></tr></thead>
+<tbody>{% for c in claims %}
+<tr><td>{% if not c.locked and c.status=='Pending' %}<input class="pick" aria-label="Select {{c.name}}" type="checkbox" value="{{c.id}}">{% endif %}</td>
+<td><b>{{c.name}}</b><small>{{c.passport}}</small>{% if not scope %}<a href="/refunds/batch/{{c.batch}}/">{{c.title}}</a>{% endif %}{% if c.remarks %}<small>{{c.remarks}}</small>{% endif %}</td>
+<td>{{c.slip}}</td><td><span class="tag {{'done' if c.received else 'late' if c.late}}">{{c.status}}</span><small>{{c.received or c.rejection or (c.days|string+' days')}}</small></td>
+<td><input type="checkbox" class="tick" aria-label="Received {{c.name}}" value="{{c.id}}" {{'checked' if c.received}} {{'disabled' if c.locked or c.rejection}}></td>
+<td>{% if not c.locked and not c.rejection %}<button class="pencil" aria-label="Edit {{c.name}}" data-id="{{c.id}}" data-name="{{c.name}}" data-passport="{{c.passport}}" data-slip="{{c.slip}}" data-remarks="{{c.remarks or ''}}">{{btn('pen','')}}</button>{% else %}Locked{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="pad">No matching claims.</td></tr>{% endfor %}</tbody></table></div>
+<p class="foot">Tick Received after reviewing the payment PDF. Untick to return a claim to Pending.</p>
+</section></div>
+<dialog id="rowedit">{{close()}}<h2>Edit claim</h2><form method="post" id="rowform"><label>Recruit name<input name="name" maxlength="120" required></label><label>Passport<input name="passport" maxlength="30" required></label><label>Slip number<input name="slip" pattern="[0-9]{7,10}" required></label><label>Remarks<textarea name="remarks" maxlength="800"></textarea></label><div class="line"><button id="remove" class="danger" data-confirm="Move this claim to the recycle bin?" formnovalidate>Delete claim</button><button class="primary">Save changes</button></div></form></dialog>
+{% endif %}
+</div></div></main><script src="/static/refunds.js?v=track2"></script><script defer src="/static/ocr/tesseract.min.js"></script></body></html>

@@ -26,22 +26,62 @@
       form.dataset.busy='1';
       if(btn)btn.disabled=true;
       try{
-        const response=await fetch(form.action,{method:'POST',body});
+        const response=await fetch(btn?.getAttribute("formaction")||form.action,{method:'POST',body});
         const result=await response.json();
         if(!response.ok||!result.success)throw Error(result.message||'Save failed.');
         sessionStorage.setItem('refund-message',result.message);
-        location.assign(result.redirect);
+        if(form.id==="rowform"||form.id==="editfile")location.reload();else location.assign(result.redirect);
       }catch(err){show(err.message,form);delete form.dataset.busy;if(btn)btn.disabled=false}
     });
   });
-  const alloc=document.querySelector('#allocate');
-  if(alloc)alloc.oninput=()=>{
-    const total=Array.from(alloc.querySelectorAll('input:checked')).reduce((s,i)=>s+Number(i.dataset.cents),0);
-    const amount=k=>Math.round(Number(alloc.elements[k].value)*100);
-    const fmt=c=>(c/100).toLocaleString('en-US',{minimumFractionDigits:2});
-    const net=total-amount('stamp')-amount('deductions');
-    document.querySelector('#balance').textContent='Gross LKR '+fmt(total)+' · Net LKR '+fmt(net)+' · Difference LKR '+fmt(net-amount('amount'));
-  };
+  const by=id=>document.getElementById(id);
+  document.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>by(el.dataset.open).showModal());
+  document.querySelectorAll('.pencil').forEach(btn=>btn.onclick=()=>{
+    const f=by('rowform'),path='/refunds/row/'+btn.dataset.id;
+    f.action=path+'/edit';
+    by('remove').setAttribute('formaction',path+'/delete');
+    for(const key of ['name','passport','slip','remarks'])f.elements.namedItem(key).value=btn.dataset[key];
+    f.querySelector('.notice')?.remove();
+    by('rowedit').showModal();
+  });
+  const picks=[...document.querySelectorAll('.pick')];
+  const chosen=()=>picks.filter(el=>el.checked);
+  const bulk=by('bulk'),all=by('all');
+  function update(){
+    const n=chosen().length;
+    all.indeterminate=n>0&&n<picks.length;
+    all.checked=n>0&&n===picks.length;
+    all.disabled=!picks.length;
+    bulk.disabled=!n;
+    bulk.textContent=n?'Mark received ('+n+')':'Mark received';
+  }
+  let saving=false;
+  async function mark(inputs,value,rollback){
+    if(saving){rollback();return}
+    saving=true;
+    const data=new FormData();
+    inputs.forEach(el=>data.append('claim',el.value));
+    data.set('received',value?'1':'0');
+    try{
+      const res=await fetch('/refunds/mark',{method:'POST',body:data});
+      const json=await res.json();
+      if(!res.ok||!json.success)throw Error(json.message||'Could not update.');
+      location.reload();
+    }catch(e){saving=false;rollback();show(e.message)}
+  }
+  if(bulk){
+    update();
+    picks.forEach(el=>el.onchange=update);
+    all.onchange=()=>{picks.forEach(el=>el.checked=all.checked);update()};
+    bulk.onclick=()=>{
+      if(confirm('Mark '+chosen().length+' selected claims as received?'))mark(chosen(),true,()=>{});
+    };
+    document.querySelectorAll('.tick').forEach(el=>el.onchange=()=>{
+      const undo=()=>el.checked=!el.checked;
+      if(!el.checked&&!confirm('Return this claim to Pending?'))return undo();
+      mark([el],el.checked,undo);
+    });
+  }
   document.querySelectorAll('.scan').forEach(button=>button.onclick=async()=>{
     let worker;
     const kind=button.dataset.kind;
@@ -63,9 +103,10 @@
       const res=await fetch('/refunds/parse/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:parts.join('\n')})});
       const data=await res.json();
       if(!data.rows)throw Error(data.message||'No readable rows. Enter them manually.');
-      dest.value=data.rows;dest.focus();
+      by('more').showModal();dest.value=data.rows;dest.focus();
       show('Verify these suggestions and remove any already saved rows before saving.');
     }catch(err){show(err.message||'Read failed. Enter rows manually.')}
     finally{button.disabled=false;if(worker)await worker.terminate()}
   });
+  document.querySelector(".rf").inert=false;
 })();

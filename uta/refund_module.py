@@ -14,7 +14,7 @@ from flask import (
     url_for,
 )
 from . import refund_parser as parse, refund_reports, guard
-from .refund_storage import overview, totals, rows, today, STATES
+from .refund_storage import rows, today, register, log, stats
 
 bp = Blueprint("refunds", __name__, url_prefix="/refunds")
 bp.add_app_template_filter(parse.money, "lkr")
@@ -28,7 +28,7 @@ def invalid(e):
 @bp.errorhandler(sqlite3.IntegrityError)
 def duplicate(e):
     return guard.fail(
-        "Duplicate bank slip, cheque or document. Check existing batches before retrying.",
+        "Duplicate bank slip or document. Check existing batches before retrying.",
         409,
     )
 
@@ -50,22 +50,12 @@ def day(key):
     return d.isoformat()
 
 
-def check(b):
-    if not g.db.execute("SELECT 1 FROM refund_batches WHERE id=?", (b,)).fetchone():
-        abort(404)
-
-
-def ok(b, message):
-    return jsonify(
-        success=True, message=message, redirect=url_for("refunds.detail", b=b)
-    )
-
-
 def upload(b, kind, required=False):
     f = request.files.get("file")
     if not f and not required:
         return None, ""
     name, suffix, raw = parse.file_data(f)
+    name = name.rsplit(".", 1)[0][:120] + "." + suffix
     if suffix != "pdf":
         from PIL import Image
 
@@ -82,114 +72,26 @@ def upload(b, kind, required=False):
     ).lastrowid
     rawtext = (
         parse.pdf_text(raw)
-        if suffix == "pdf" and kind != "Cheque" and not field("rows", size=200000)
+        if suffix == "pdf" and not field("rows", size=200000)
         else ""
     )
     return doc, rawtext
 
 
-def add_rows(b, kind, doc, text):
-    manual = field("rows", size=200000)
-    claim = kind == "Claim"
-    if manual:
-        entries = (
-            parse.rows_from_manual_claim if claim else parse.rows_from_manual_refund
-        )(manual)
-    else:
-        entries = (
-            parse.claim_rows_from_text if claim else parse.refund_rows_from_text
-        )(text)
-    if not entries and not doc:
-        raise ValueError("Choose a document or enter rows.")
-    if len(entries) > 1000:
-        raise ValueError("Split into groups of at most 1,000 rows.")
-    expected = parse.amount_cents(field("expected"))
-    if expected == 0:
-        raise ValueError("Enter a positive expected amount or leave blank.")
-    for r in entries:
-        slip = r["bank_slip"]
-        if claim:
-            old = g.db.execute(
-                "SELECT batch FROM refund_claims WHERE slip=?", (slip,)
-            ).fetchone()
-            if old:
-                raise ValueError(
-                    f"Slip {slip} already exists in {old[0]}. Nothing added."
-                )
-            if not r["recruit_name"] or not r["passport"]:
-                raise ValueError("Name and passport are required.")
-            g.db.execute(
-                """INSERT INTO refund_claims(batch,slip,name,passport,nic,dob,departure,job,approval,expected)
-                          VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    b,
-                    slip,
-                    r["recruit_name"],
-                    r["passport"],
-                    r["nic"],
-                    r["dob"],
-                    r["departure"],
-                    r["job"],
-                    r["approval"],
-                    expected,
-                ),
-            )
-        else:
-            unlocked(b, slip)
-            g.db.execute(
-                "INSERT INTO refund_lines(batch,doc,slip,passport,amount,name,deposit) VALUES(?,?,?,?,?,?,?)",
-                (
-                    b,
-                    doc,
-                    slip,
-                    r["passport"],
-                    r["refund_cents"],
-                    r["recruit_name"],
-                    r["deposit_cents"],
-                ),
-            )
-    return f"{len(entries)} rows saved. Compare with the original and add any missing rows."
-
-
-def unlocked(b, slip):
-    if g.db.execute(
-        """SELECT 1 FROM refund_allocations a JOIN refund_claims c ON c.id=a.claim
-                     WHERE c.batch=? AND c.slip=?""",
-        (b, slip),
-    ).fetchone():
-        raise ValueError("This slip is already allocated to a recorded cheque.")
-
-
-@bp.post("/create")
-def create():
-    b = "REF-" + today().strftime("%Y%m%d") + "-" + secrets.token_hex(3).upper()
-    g.db.execute(
-        "INSERT INTO refund_batches VALUES(?,?,?,?)",
-        (b, field("title", True), day("claim_date"), g.actor),
-    )
-    doc, text = upload(b, "Claim")
-    return ok(b, add_rows(b, "Claim", doc, text))
-
-
-@bp.post("/batch/<b>/add/<kind>")
-def add(b, kind):
-    check(b)
-    if kind not in ("Claim", "Statement"):
-        abort(404)
-    doc, text = upload(b, kind)
-    return ok(b, add_rows(b, kind, doc, text))
-
-
 @bp.get("/batch/<b>/document/<int:i>")
 def document(b, i):
     d = g.db.execute(
-        "SELECT name,content FROM refund_documents WHERE batch=? AND id=?", (b, i)
+        "SELECT name,content FROM refund_documents WHERE batch=? AND id=? AND kind='Claim'",
+        (b, i),
     ).fetchone()
     if not d:
         abort(404)
     if "page" not in request.args:
         return send_file(
-            BytesIO(d["content"]), download_name=d["name"], as_attachment=True
+            BytesIO(d["content"]),
+            download_name=d["name"],
+            mimetype="application/pdf" if d["content"].startswith(b"%PDF-") else None,
+            as_attachment="view" not in request.args,
         )
     import pypdfium2 as pdf
     from .paperwork import lock
@@ -213,230 +115,6 @@ def document(b, i):
             return res
 
 
-@bp.post("/batch/<b>/claim/<int:i>")
-def edit_claim(b, i):
-    old = g.db.execute(
-        "SELECT slip FROM refund_claims WHERE batch=? AND id=?", (b, i)
-    ).fetchone()
-    if not old:
-        abort(404)
-    unlocked(b, old[0])
-    amount = parse.amount_cents(field("expected"))
-    if amount == 0:
-        raise ValueError("Enter a positive amount or leave blank.")
-    g.db.execute(
-        """UPDATE refund_claims SET slip=?,name=?,passport=?,nic=?,expected=?,rejection=?
-                    WHERE batch=? AND id=?""",
-        (
-            parse.normalize_slip(field("slip")),
-            field("name", True),
-            field("passport", True, 25).upper(),
-            field("nic"),
-            amount,
-            field("rejection"),
-            b,
-            i,
-        ),
-    )
-    return ok(b, "Claim updated.")
-
-
-@bp.post("/batch/<b>/line/<int:i>")
-def edit_line(b, i):
-    old = g.db.execute(
-        "SELECT slip FROM refund_lines WHERE batch=? AND id=?", (b, i)
-    ).fetchone()
-    if not old:
-        abort(404)
-    unlocked(b, old[0])
-    if field("remove") == "yes":
-        g.db.execute("DELETE FROM refund_lines WHERE id=?", (i,))
-    else:
-        slip = parse.normalize_slip(field("slip"))
-        unlocked(b, slip)
-        g.db.execute(
-            "UPDATE refund_lines SET slip=?,passport=?,amount=? WHERE id=?",
-            (
-                slip,
-                field("passport", True).upper(),
-                parse.amount_cents(field("amount"), True),
-                i,
-            ),
-        )
-    return ok(b, "Statement updated.")
-
-
-@bp.post("/batch/<b>/cheque")
-def cheque(b):
-    check(b)
-    number = field("number", True, 50).upper()
-    amount = parse.amount_cents(field("amount"), True)
-    deductions = parse.amount_cents(field("deductions")) or 0
-    stamp = parse.amount_cents(field("stamp")) or 0
-    selected = set(request.form.getlist("claim"))
-    ready = [
-        c
-        for c in overview(b)["claims"]
-        if str(c["id"]) in selected and c["status"] == "Listed"
-    ]
-    if not selected or len(ready) != len(selected):
-        raise ValueError("Select verified, unallocated claims.")
-    if amount <= 0 or sum(c["gross"] for c in ready) != amount + deductions + stamp:
-        raise ValueError(
-            "Selected gross refunds must equal cheque amount + deductions + stamp duty."
-        )
-    doc, _ = upload(b, "Cheque", True)
-    ch = g.db.execute(
-        """INSERT INTO refund_cheques(batch,doc,number,voucher,issued,amount,deductions,stamp)
-                     VALUES(?,?,?,?,?,?,?,?)""",
-        (b, doc, number, field("voucher"), day("issued"), amount, deductions, stamp),
-    ).lastrowid
-    g.db.executemany(
-        "INSERT INTO refund_allocations VALUES(?,?,?)",
-        [(c["id"], ch, c["gross"]) for c in ready],
-    )
-    return ok(b, "Cheque recorded. Wait for bank confirmation before clearing.")
-
-
-@bp.post("/batch/<b>/clear/<int:i>")
-def clear(b, i):
-    cleared = day("cleared")
-    if (
-        field("confirm") != "yes"
-        or not g.db.execute(
-            """UPDATE refund_cheques SET cleared=?
-        WHERE batch=? AND id=? AND cleared IS NULL AND issued<=?""",
-            (cleared, b, i, cleared),
-        ).rowcount
-    ):
-        raise ValueError("Confirm bank clearance and check the date and cheque status.")
-    return ok(b, "Bank clearance recorded. No Accounts entry yet.")
-
-
-@bp.post("/batch/<b>/post/<int:i>")
-def post_income(b, i):
-    from . import web
-
-    ch = g.db.execute(
-        "SELECT * FROM refund_cheques WHERE batch=? AND id=?", (b, i)
-    ).fetchone()
-    if not ch or not ch["cleared"] or field("confirm") != "yes":
-        raise ValueError("Confirm a cleared cheque first.")
-    if g.db.execute(
-        "SELECT 1 FROM refund_account_links WHERE cheque=?", (i,)
-    ).fetchone():
-        return guard.fail("Already recorded in Accounts.", 409)
-    month = web.get_active_month()
-    if not month or web._month_key_from_date(ch["cleared"]) != month:
-        raise ValueError("The clearance date must fall in the active Accounts month.")
-    subject = f"SLBFE refund {b} / payment {i}"
-    row = dict(
-        date=ch["cleared"],
-        subject=subject,
-        in_payment=f"{ch['amount']//100}.{ch['amount']%100:02}",
-    )
-    response = web._save_account_rows(dict(records=[row]))
-    if not hasattr(response, "get_json") or not response.get_json().get("success"):
-        return guard.fail("Accounts save failed. No changes made.", 409)
-    with web.RECORD_IO_LOCK:
-        wb = web.load_workbook(web.os.path.join(web.EXCEL_DIR, month + ".xlsx"))
-        ids = [
-            r[1].comment.text
-            for r in wb.active.iter_rows(min_row=3)
-            if r[3].value == subject and r[1].comment
-        ]
-        wb.close()
-    if len(ids) != 1:
-        raise ValueError("Could not verify a unique payment in Accounts.")
-    g.db.execute(
-        "INSERT INTO refund_account_links VALUES(?,?,?,?,?)",
-        (i, month, ids[0], g.actor, today().isoformat()),
-    )
-    return ok(b, "Posted once to Accounts as IN payment.")
-
-
-@bp.get("/batch/<b>/")
-def detail(b):
-    check(b)
-    data = overview(b)
-    docs = rows(
-        "SELECT id,name,kind FROM refund_documents WHERE batch=? ORDER BY id DESC", b
-    )
-    return render_template(
-        "refunds/detail.html",
-        batch=data["batches"][b],
-        docs=docs,
-        stats=totals(data["claims"], data["cheques"]),
-        today=today(),
-        **data,
-    )
-
-
-@bp.get("/")
-@bp.get("/<any(pending,reports):view>")
-def index(view="home"):
-    data = overview()
-    args = request.args
-    period = args.get("period", "").strip()
-    status = args.get("status", "Pending" if view == "pending" else "")
-    q = args.get("q", "").strip().casefold()
-    batch = args.get("batch", "")
-    if period and not re.fullmatch(r"\d{4}(-(?:0[1-9]|1[0-2]))?", period):
-        raise ValueError("Use YYYY or YYYY-MM.")
-    if status and status not in STATES:
-        abort(400)
-    batches = sorted(
-        (
-            b
-            for b in data["batches"].values()
-            if b["claim_date"].startswith(period) and (not batch or b["id"] == batch)
-        ),
-        key=lambda b: b["claim_date"],
-        reverse=True,
-    )
-    from collections import defaultdict
-
-    people, payments = defaultdict(list), defaultdict(list)
-    for person in data["claims"]:
-        people[person["batch"]].append(person)
-    for payment in data["cheques"]:
-        payments[payment["batch"]].append(payment)
-    for b in batches:
-        b["stats"] = totals(people[b["id"]], payments[b["id"]])
-    ids = {b["id"] for b in batches}
-    group = [c for c in data["claims"] if c["batch"] in ids]
-    claims = [
-        c
-        for c in group
-        if (not status or c["status"] == status)
-        and any(
-            q in c[k].casefold()
-            for k in ("name", "passport", "nic", "slip", "batch", "title")
-        )
-    ]
-    claims.sort(key=lambda c: c["claim_date"])
-    cheques = [ch for ch in data["cheques"] if ch["batch"] in ids]
-    stats = totals(group, cheques)
-    if args.get("export"):
-        return refund_reports.export(
-            args["export"], claims, [] if status or q else cheques, period, status
-        )
-    return render_template(
-        "refunds/"
-        + dict(home="index", pending="pending", reports="reports")[view]
-        + ".html",
-        stats=stats,
-        claims=claims,
-        batches=batches,
-        states=STATES,
-        status=status,
-        period=period,
-        view=view,
-        today=today(),
-        unmatched=sum(l["unmatched"] and l["batch"] in ids for l in data["lines"]),
-    )
-
-
 @bp.post("/parse/<kind>")
 def parse_scan(kind):
     text = str((request.get_json(silent=True) or {}).get("text", ""))[:200000]
@@ -457,19 +135,287 @@ def parse_scan(kind):
             )
             for r in parse.claim_rows_from_text(text)
         ]
-    elif kind == "Statement":
-        result = [
-            " | ".join(
-                (
-                    r["bank_slip"],
-                    parse.money(r["refund_cents"]),
-                    r["passport"],
-                    r["recruit_name"],
-                    parse.money(r["deposit_cents"]),
-                )
-            )
-            for r in parse.refund_rows_from_text(text)
-        ]
     else:
         abort(404)
     return jsonify(rows="\n".join(result))
+
+
+def success(message, b=None):
+    return jsonify(
+        success=True,
+        message=message,
+        redirect=url_for("refunds.detail", b=b) if b else url_for("refunds.index"),
+    )
+
+
+def active(b, deleted=False):
+    batch = rows(
+        "SELECT b.*,f.deleted FROM refund_batches b LEFT JOIN refund_file_state f ON b.id=f.batch WHERE b.id=?",
+        b,
+    )
+    if not batch or bool(batch[0]["deleted"]) != deleted:
+        raise ValueError("File unavailable. Refresh the page.")
+    return batch[0]
+
+
+def add_claims(b, doc=None, text=""):
+    manual = field("rows", size=200000)
+    entries = (
+        parse.rows_from_manual_claim(manual)
+        if manual
+        else parse.claim_rows_from_text(text)
+    )
+    if not entries and not doc:
+        raise ValueError("Choose a claim PDF or enter claim rows.")
+    if len(entries) > 1000:
+        raise ValueError("Use 1,000 rows or fewer.")
+    for r in entries:
+        slip = parse.normalize_slip(r["bank_slip"])
+        if not r["recruit_name"] or not r["passport"]:
+            raise ValueError("Name and passport required.")
+        dupe = rows(
+            "SELECT title FROM refund_batches JOIN refund_claims ON batch=refund_batches.id WHERE slip=?",
+            slip,
+        )
+        if dupe:
+            raise ValueError(
+                f"Slip {slip} already in {dupe[0]['title']}. Check the recycle bin too. Nothing saved."
+            )
+        g.db.execute(
+            """INSERT INTO refund_claims(batch,slip,name,passport,nic,dob,departure,job,approval)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (
+                b,
+                slip,
+                r["recruit_name"],
+                r["passport"],
+                r["nic"],
+                r["dob"],
+                r["departure"],
+                r["job"],
+                r["approval"],
+            ),
+        )
+    log(b, f"Added {len(entries)} claims")
+    return success(
+        (
+            f"{len(entries)} claims added. Verify against the PDF."
+            if entries
+            else "PDF saved. Use Read scan or add rows manually."
+        ),
+        b,
+    )
+
+
+@bp.post("/create")
+def create():
+    b = "REF-" + secrets.token_hex(6).upper()
+    g.db.execute(
+        "INSERT INTO refund_batches VALUES(?,?,?,?)",
+        (b, field("title", True), day("claim_date"), g.actor),
+    )
+    g.db.execute(
+        "INSERT INTO refund_file_state(batch,notes) VALUES(?,?)",
+        (b, field("notes", size=800)),
+    )
+    log(b, "Created file")
+    doc, text = upload(b, "Claim")
+    return add_claims(b, doc, text)
+
+
+@bp.post("/batch/<b>/add/Claim")
+def add(b):
+    active(b)
+    return add_claims(b, *upload(b, "Claim"))
+
+
+@bp.post("/batch/<b>/file/<any(edit,delete,restore):action>")
+def file_action(b, action):
+    active(b, action == "restore")
+    g.db.execute("INSERT OR IGNORE INTO refund_file_state(batch) VALUES(?)", (b,))
+    if action == "edit":
+        when = day("claim_date")
+        if rows(
+            """SELECT c.id FROM refund_claims c LEFT JOIN refund_tracking t ON t.claim=c.id
+            LEFT JOIN refund_allocations a ON a.claim=c.id LEFT JOIN refund_cheques h ON h.id=a.cheque
+            WHERE c.batch=? AND coalesce(t.received,h.cleared)<?""",
+            b,
+            when,
+        ):
+            raise ValueError("Claim date cannot follow a receipt.")
+        g.db.execute(
+            "UPDATE refund_batches SET title=?,claim_date=? WHERE id=?",
+            (field("title", True), when, b),
+        )
+        g.db.execute(
+            "UPDATE refund_file_state SET notes=? WHERE batch=?",
+            (field("notes", size=800), b),
+        )
+    else:
+        if action == "delete" and rows(
+            "SELECT id FROM refund_cheques WHERE batch=?", b
+        ):
+            raise ValueError("A file linked to legacy payments cannot be deleted.")
+        g.db.execute(
+            "UPDATE refund_file_state SET deleted=? WHERE batch=?",
+            (today().isoformat() if action == "delete" else None, b),
+        )
+    msg = {
+        "edit": "Updated file",
+        "delete": "Moved file to recycle bin",
+        "restore": "Restored file",
+    }[action]
+    log(b, msg)
+    return success(msg, None if action == "delete" else b)
+
+
+def claim(i):
+    result = rows(
+        """SELECT c.*,t.deleted,t.received,a.cheque FROM refund_claims c
+    LEFT JOIN refund_tracking t ON t.claim=c.id LEFT JOIN refund_allocations a ON a.claim=c.id WHERE c.id=?""",
+        i,
+    )
+    if not result:
+        raise ValueError("Claim not found.")
+    c = result[0]
+    active(c["batch"])
+    if c["cheque"] or c["rejection"]:
+        raise ValueError("Historical allocation or rejection is read-only.")
+    g.db.execute("INSERT OR IGNORE INTO refund_tracking(claim) VALUES(?)", (i,))
+    return c
+
+
+@bp.post("/mark")
+def mark():
+    ids = request.form.getlist("claim")
+    value = field("received", True)
+    if not ids or len(ids) > 1000 or value not in ("0", "1"):
+        raise ValueError("Select 1–1,000 claims.")
+    count = 0
+    stamp = today().isoformat() if value == "1" else None
+    for i in dict.fromkeys(ids):
+        c = claim(i)
+        if c["deleted"]:
+            raise ValueError("Restore this claim first.")
+        if bool(c["received"]) == bool(stamp):
+            continue
+        g.db.execute("UPDATE refund_tracking SET received=? WHERE claim=?", (stamp, i))
+        log(c["batch"], "Marked received" if stamp else "Returned to pending", i)
+        count += 1
+    return success(f"{count} updated.")
+
+
+@bp.post("/row/<int:i>/<any(edit,delete,restore):action>")
+def change(i, action):
+    c = claim(i)
+    if bool(c["deleted"]) != (action == "restore"):
+        raise ValueError("Refresh this page.")
+    if action == "edit":
+        slip = parse.normalize_slip(field("slip", True))
+        name = field("name", True)
+        passport = field("passport", True, 30).upper()
+        if c["received"] and (slip, name, passport) != (
+            c["slip"],
+            c["name"],
+            c["passport"],
+        ):
+            raise ValueError("Untick Received before changing identity details.")
+        g.db.execute(
+            "UPDATE refund_claims SET slip=?,name=?,passport=? WHERE id=?",
+            (slip, name, passport, i),
+        )
+        g.db.execute(
+            "UPDATE refund_tracking SET remarks=? WHERE claim=?",
+            (field("remarks", size=800), i),
+        )
+    else:
+        g.db.execute(
+            "UPDATE refund_tracking SET deleted=? WHERE claim=?",
+            (today().isoformat() if action == "delete" else None, i),
+        )
+    msg = {
+        "edit": "Updated claim",
+        "delete": "Moved claim to recycle bin",
+        "restore": "Restored claim",
+    }[action]
+    log(c["batch"], msg, i)
+    return success(msg)
+
+
+@bp.get("/batch/<b>/")
+def detail(b):
+    active(b)
+    return index("home", b)
+
+
+@bp.get("/")
+@bp.get("/<any(pending,received,completed,bin,history,overdue,reports):view>")
+def index(view="home", b=None):
+    files = register()
+    live = [f for f in files if not f["deleted"]]
+    all_rows = [c for f in live for c in f["claims"] if not c["deleted"]]
+    q = request.args.get("q", "").strip().casefold()
+    period = request.args.get("period", "")
+    if period and not re.fullmatch(r"\d{4}(-\d{2})?", period):
+        raise ValueError("Invalid period.")
+    visible = [
+        f
+        for f in live
+        if f["claim_date"].startswith(period) and (view != "completed" or f["complete"])
+    ]
+    selected = next(
+        (f for f in visible if f["id"] == b), visible[0] if visible else None
+    )
+    scope = view in ("home", "completed") and selected and not q
+    status = request.args.get("status", "") if view in ("home", "completed") else ""
+    if status not in ("Received", "Pending", ""):
+        raise ValueError("Invalid status.")
+    if view in ("received", "pending"):
+        status = view.title()
+    claims = [
+        c
+        for f in ([selected] if scope else visible)
+        for c in f["claims"]
+        if not c["deleted"]
+        and (not status or status == c["status"])
+        and (view != "overdue" or c["late"])
+        and q in " ".join([c["name"], c["passport"], c["slip"], f["title"]]).casefold()
+    ]
+    if request.args.get("export") == "xlsx":
+        return refund_reports.sheet(claims)
+    docs = (
+        rows(
+            "SELECT id,name FROM refund_documents WHERE batch=? AND kind='Claim'",
+            selected["id"],
+        )
+        if scope
+        else []
+    )
+    history = (
+        rows(
+            """SELECT h.*,b.title,c.slip FROM refund_history h JOIN refund_batches b ON b.id=h.batch
+      LEFT JOIN refund_claims c ON c.id=h.claim ORDER BY h.id DESC"""
+        )
+        if view == "history"
+        else []
+    )
+    return render_template(
+        "refunds/index.html",
+        files=visible,
+        selected=selected,
+        claims=claims,
+        scope=scope,
+        removed=[f for f in files if f["deleted"]],
+        deleted=[c for f in live for c in f["claims"] if c["deleted"]],
+        view=view,
+        status=status,
+        summary=stats(all_rows),
+        docs=docs,
+        history=history,
+        today=today().isoformat(),
+        periods=sorted(
+            {f["claim_date"][:n] for f in live for n in (4, 7)}, reverse=True
+        ),
+        period=period,
+        q=request.args.get("q", ""),
+    )

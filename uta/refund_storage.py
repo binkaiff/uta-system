@@ -4,8 +4,6 @@ from datetime import datetime, timezone, timedelta, date
 from collections import defaultdict, Counter
 from flask import g
 
-STATES = ("Pending", "Listed", "Cheque received", "Received", "Review", "Rejected")
-
 
 def today():
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
@@ -37,6 +35,14 @@ def initialize(db):
     CREATE TABLE IF NOT EXISTS refund_account_links(
         cheque INTEGER PRIMARY KEY REFERENCES refund_cheques, month TEXT, uid TEXT UNIQUE NOT NULL,
         actor TEXT NOT NULL, posted TEXT);
+    CREATE TABLE IF NOT EXISTS refund_file_state(
+        batch TEXT PRIMARY KEY REFERENCES refund_batches, deleted TEXT, notes TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS refund_tracking(
+        claim INTEGER PRIMARY KEY REFERENCES refund_claims, received TEXT, remarks TEXT DEFAULT '', deleted TEXT);
+    CREATE TABLE IF NOT EXISTS refund_history(
+        id INTEGER PRIMARY KEY, batch TEXT, claim INTEGER, actor TEXT, action TEXT,
+        at TEXT DEFAULT(datetime('now','+330 minutes')));
+    CREATE INDEX IF NOT EXISTS refund_events ON refund_history(batch,id);
     """)
 
 
@@ -44,89 +50,62 @@ def rows(sql, *params):
     return [dict(r) for r in g.db.execute(sql, params)]
 
 
-def overview(batch=None):
-    def get(table, fields="*"):
-        sql = "SELECT " + fields + " FROM refund_" + table
-        if batch:
-            return rows(
-                sql + " WHERE " + ("id" if table == "batches" else "batch") + "=?",
-                batch,
-            )
-        return rows(sql)
+# Preserve earlier cleared allocations. A rejected claim is excluded from open counts.
+SOURCE = """
+FROM refund_claims c JOIN refund_batches b ON b.id=c.batch
+LEFT JOIN refund_file_state f ON f.batch=b.id
+LEFT JOIN refund_tracking t ON t.claim=c.id
+LEFT JOIN refund_allocations a ON a.claim=c.id
+LEFT JOIN refund_cheques h ON a.cheque=h.id
+"""
 
-    batches = {b["id"]: b for b in get("batches")}
-    claims = get("claims")
-    lines = get("lines")
-    cheques = get("cheques")
-    groups = defaultdict(list)
-    for r in lines:
-        groups[r["batch"], r["slip"]].append(r)
-    allocations = {a["claim"]: a for a in rows("SELECT * FROM refund_allocations")}
-    linked = {a["cheque"]: a for a in rows("SELECT * FROM refund_account_links")}
-    by_id = {ch["id"]: ch for ch in cheques}
-    owners = {
-        r["slip"]: r["batch"] for r in rows("SELECT slip,batch FROM refund_claims")
-    }
-    for ch in cheques:
-        ch["link"] = linked.get(ch["id"])
-    for line in lines:
-        line["owner"] = owners.get(line["slip"])
-        line["unmatched"] = line["owner"] != line["batch"]
-    for c in claims:
-        b = batches[c["batch"]]
-        hits = groups[c["batch"], c["slip"]]
-        c.update(
-            title=b["title"],
-            claim_date=b["claim_date"],
-            days=(today() - date.fromisoformat(b["claim_date"])).days,
-            reason="",
-            gross=None,
-            cheque=None,
+
+def refund_pending_count():
+    return g.db.execute("SELECT count(*) " + SOURCE + """
+    WHERE f.deleted IS NULL AND t.deleted IS NULL AND coalesce(c.rejection,'')=''
+    AND coalesce(t.received,h.cleared,'')=''""").fetchone()[0]
+
+
+def log(b, action, claim=None):
+    g.db.execute(
+        "INSERT INTO refund_history(batch,actor,action,claim) VALUES(?,?,?,?)",
+        (b, g.actor, action, claim),
+    )
+
+
+def register():
+    files = rows(
+        """SELECT b.*,f.deleted,f.notes FROM refund_batches b
+      LEFT JOIN refund_file_state f ON f.batch=b.id ORDER BY b.claim_date DESC,b.rowid DESC"""
+    )
+    grouped = defaultdict(list)
+    now = today()
+    for c in rows(
+        """SELECT c.id,c.batch,c.name,c.passport,c.slip,c.rejection,b.title,b.claim_date,
+        t.remarks,t.deleted,coalesce(t.received,h.cleared) received,a.cheque locked """
+        + SOURCE
+        + " ORDER BY c.id"
+    ):
+        c["days"] = (now - date.fromisoformat(c["claim_date"])).days
+        c["status"] = (
+            "Rejected" if c["rejection"] else "Received" if c["received"] else "Pending"
         )
-        if c["rejection"]:
-            state = "Rejected"
-            c["reason"] = c["rejection"]
-        elif not hits:
-            state = "Pending"
-        elif len(hits) > 1:
-            state = "Review"
-            c["reason"] = "Duplicate statement slip"
-        elif not c["passport"] or c["passport"] != hits[0]["passport"]:
-            state = "Review"
-            c["reason"] = "Check passport"
-        elif not hits[0]["amount"] or (
-            c["expected"] is not None and c["expected"] != hits[0]["amount"]
-        ):
-            state = "Review"
-            c["reason"] = "Verify amount"
-        else:
-            c["gross"] = hits[0]["amount"]
-            state = "Listed"
-        if c["id"] in allocations:
-            ch = by_id[allocations[c["id"]]["cheque"]]
-            c["cheque"] = ch["number"]
-            state = "Received" if ch["cleared"] else "Cheque received"
-        c["status"] = state
-    locked = {(c["batch"], c["slip"]) for c in claims if c["cheque"]}
-    for line in lines:
-        line["locked"] = (line["batch"], line["slip"]) in locked
-    return dict(batches=batches, claims=claims, lines=lines, cheques=cheques)
+        c["late"] = c["status"] == "Pending" and c["days"] > 30
+        grouped[c["batch"]].append(c)
+    for f in files:
+        f["claims"] = grouped[f["id"]]
+        f.update(stats([c for c in f["claims"] if not c["deleted"]]))
+    return files
 
 
-def totals(claims, cheques):
+def stats(claims):
     counts = Counter(c["status"] for c in claims)
-    active = [c for c in claims if c["status"] != "Rejected"]
-    outstanding = [c for c in active if c["status"] != "Received"]
+    n = counts["Received"] + counts["Pending"]
     return dict(
-        counts=counts,
-        total=len(claims),
-        rate=round(100 * counts["Received"] / len(claims), 1) if claims else 0,
-        expected=sum(c["expected"] or 0 for c in active),
-        unknown=sum(c["expected"] is None for c in active),
-        outstanding=sum(c["expected"] or 0 for c in outstanding),
-        cleared=sum(ch["amount"] for ch in cheques if ch["cleared"]),
-        recorded=sum(ch["amount"] for ch in cheques),
-        charges=sum(ch["deductions"] + ch["stamp"] for ch in cheques),
-        stamp=sum(ch["stamp"] for ch in cheques),
-        deductions=sum(ch["deductions"] for ch in cheques),
+        total=n,
+        paid=counts["Received"],
+        pending=counts["Pending"],
+        overdue=sum(c["late"] for c in claims),
+        rate=round(100 * counts["Received"] / n) if n else 0,
+        complete=n > 0 and not counts["Pending"],
     )

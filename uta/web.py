@@ -69,6 +69,7 @@ CHEQUE_DEPOSITS_FILE: str
 BACKUP_MONTHS_FILE: str
 
 guard.install(app, sys.modules[__name__])
+from .refund_storage import refund_pending_count
 from .refund_module import bp as refund_bp
 app.register_blueprint(refund_bp)
 CHEQUE_SECTION_MARKER = "CHEQUE DEPOSITS"
@@ -2389,6 +2390,7 @@ def dashboard():
 
     return render_template(
         "dashboard.html",
+        refund_pending=refund_pending_count(),
         months_data=months_data,
         yearly_months=group_months_by_year(months_data),
         active_month=active_month,

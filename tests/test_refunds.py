@@ -25,6 +25,9 @@ class Refunds(unittest.TestCase):
     def setUp(self):
         with storage.closing(storage.connect()) as db:
             for name in (
+                "tracking",
+                "file_state",
+                "history",
                 "account_links",
                 "allocations",
                 "cheques",
@@ -46,62 +49,48 @@ class Refunds(unittest.TestCase):
     def batch(self):
         self.url = self.form(
             "/refunds/create",
-            title="Test",
-            claim_date=self.day,
-            expected="10000",
-            rows="90000001 | DEMO A | N0000001 | 000000000001\n90000002 | DEMO B | N0000002",
+            title="October",
+            claim_date="2025-10-01",
+            rows="90000001 | DEMO A | N0000001\n90000002 | DEMO B | N0000002",
         )["redirect"]
-        self.form(self.url + "add/Statement", rows="90000001 | 10000 | N0000001")
+
+    def count(self, n):
+        page = self.c.get("/dashboard")
+        self.assertIn(f"Pending Refunds<strong>{n}</strong>", page.text)
+        self.assertEqual(self.c.get("/refunds/pending").text.count('class="tick"'), n)
 
     def test_flow(self):
         self.batch()
-        self.t.send("/create_month", dict(creation_date=self.day, opening_balance=500))
-        self.assertIn("Listed", self.c.get(self.url).text)
-        self.form(
-            self.url + "cheque",
-            claim="1",
-            number="DEMO",
-            amount="9999",
-            issued=self.day,
-            file=pdf("bad"),
-            status=400,
-        )
-        self.form(
-            self.url + "cheque",
-            claim="1",
-            number="DEMO",
-            amount="9750",
-            deductions="200",
-            stamp="50",
-            issued=self.day,
-            file=pdf("sample"),
-        )
-        self.form(self.url + "post/1", confirm="yes", status=400)
-        self.form(self.url + "clear/1", cleared=self.day, confirm="yes")
-        self.form(self.url + "post/1", confirm="yes")
-        self.form(self.url + "post/1", confirm="yes", status=409)
-        self.assertEqual(self.c.get("/get_stats").json["net_balance"], 10250)
-        self.assertIn("Posted", self.c.get(self.url).text)
-        self.form(self.url + "line/1", remove="yes", status=400)
-        with storage.closing(storage.connect()) as db:
-            self.assertEqual(
-                db.execute(
-                    "SELECT count(*) FROM audit WHERE event='refunds.post_income'"
-                ).fetchone()[0],
-                1,
-            )
+        self.count(2)
+        self.form("/refunds/mark", claim=["1", "2"], received="1")
+        self.count(0)
+        self.assertIn("October", self.c.get("/refunds/completed").text)
+        self.assertIn(self.day, self.c.get("/refunds/received").text)
+        self.form("/refunds/mark", claim="1", received="0")
+        self.count(1)
+        self.assertIn("Returned to pending", self.c.get("/refunds/history").text)
+        self.assertIn("DEMO A", self.c.get("/refunds/overdue").text)
 
     def test_reports(self):
         self.batch()
-        for page in ("", "reports", "pending"):
-            self.assertEqual(self.c.get("/refunds/" + page).status_code, 200)
-        wb = load_workbook(
-            BytesIO(self.c.get("/refunds/reports?q=N0000001&export=xlsx").data)
+        self.form(
+            "/refunds/row/1/edit",
+            name="=1+2",
+            passport="N0000001",
+            slip="90000001",
+            remarks="checked",
         )
-        self.assertEqual(wb.active.max_row, 2)
-        self.assertEqual(wb.active["F2"].value, "Listed")
-        for path in ("pending?export=letter", "reports?export=pdf"):
-            self.assertTrue(self.c.get("/refunds/" + path).data.startswith(b"%PDF"))
+        book = load_workbook(
+            BytesIO(
+                self.c.get(
+                    "/refunds/pending?period=2025-10&q=N0000001&export=xlsx"
+                ).data
+            )
+        )
+        self.assertEqual(book.active.max_row, 2)
+        self.assertEqual(book.active["C2"].data_type, "s")
+        self.assertEqual(book.active["I2"].value, "checked")
+        self.assertNotIn("DEMO B", self.c.get("/refunds/?period=2024").text)
 
     def test_import(self):
         line = "DEMO A N0000001 000000000001 01/01/1990 01/01/2020 90000001 DRIVER 11/12/2020"
@@ -110,24 +99,16 @@ class Refunds(unittest.TestCase):
         )["redirect"]
         self.assertIn("DEMO A", self.c.get(path).text)
         self.assertEqual(self.c.get(path + "document/1?page=0").mimetype, "image/png")
-        self.form(
-            path + "add/Statement",
-            file=pdf("90000001 01/01/2020 DEMO 15,000.00 10,000.00 N0000001"),
-        )
-        self.assertIn("10,000.00", self.c.get(path).text)
-        self.form(path + "add/Statement", rows="90000001 | 10000 | N0000001")
-        self.assertIn("Duplicate statement slip", self.c.get(path).text)
+        self.assertTrue(self.c.get(path + "document/1").data.startswith(b"%PDF"))
         self.form(
             "/refunds/create",
             title="Duplicate",
             claim_date=self.day,
-            rows="90000001 | ABC | N0000001",
+            rows="90000003 | DEMO C | N0000003\n90000001 | ABC | N0000001",
             status=400,
         )
-        with storage.closing(storage.connect()) as db:
-            self.assertEqual(
-                db.execute("SELECT count(*) FROM refund_batches").fetchone()[0], 1
-            )
+        self.count(1)
+        self.assertNotIn("Duplicate", self.c.get("/refunds/").text)
 
     def test_permissions(self):
         self.assertEqual(self.c.post("/refunds/create").status_code, 403)
@@ -140,36 +121,52 @@ class Refunds(unittest.TestCase):
         import manage
 
         self.batch()
-        self.form(self.url + "add/Statement", file=pdf("Sample proof"))
         before = storage.snapshot("refund-test")
-        self.form(
-            self.url + "claim/2",
-            slip="90000002",
-            name="B",
-            passport="N0000002",
-            rejection="Not eligible",
-        )
-        self.assertIn("Not eligible", self.c.get(self.url).text)
+        self.form("/refunds/mark", claim="1", received="1")
+        self.count(1)
         manage.restore(before)
         suite.a.app.secret_key = storage.init()
         self.t.refresh()
         self.t.login()
-        self.assertNotIn("Not eligible", self.c.get(self.url).text)
-        self.assertTrue(self.c.get(self.url + "document/1").data.startswith(b"%PDF"))
+        self.count(2)
 
-    def test_invalid_amount_and_wrong_passport(self):
+    def test_bin(self):
         self.batch()
         self.form(
-            self.url + "add/Statement", rows="90000002 | 10,0 | N0000002", status=400
+            self.url + "file/edit", title="New title", claim_date=self.day, notes="Note"
         )
-        self.form(self.url + "add/Statement", rows="90000002 | 10000 | X0000002")
-        self.assertIn("Check passport", self.c.get(self.url).text)
+        self.form("/refunds/row/2/delete")
+        self.count(1)
+        self.form(self.url + "file/delete")
+        self.count(0)
+        self.assertIn("New title", self.c.get("/refunds/bin").text)
+        self.form(self.url + "file/restore")
+        self.count(1)
+        self.form("/refunds/row/2/restore")
+        self.count(2)
+
+    def test_atomic(self):
+        self.batch()
+        self.form("/refunds/mark", claim=["1", "99"], received="1", status=400)
+        self.count(2)
         self.form(
-            self.url + "cheque",
-            claim="2",
-            number="TEST",
-            amount="10000",
-            issued=self.day,
-            file=pdf("blocked"),
-            status=400,
+            "/refunds/row/1/edit",
+            slip="90000002",
+            name="DEMO A",
+            passport="N0000001",
+            status=409,
         )
+        self.count(2)
+
+    def test_legacy(self):
+        self.batch()
+        with storage.closing(storage.connect()) as db:
+            db.execute(
+                "INSERT INTO refund_cheques(id,batch,number,amount,deductions,stamp,cleared) SELECT 1,id,'LEGACY',100,0,0,'2025-11-01' FROM refund_batches"
+            )
+            db.execute("INSERT INTO refund_allocations VALUES(1,1,100)")
+        storage.init()
+        self.count(1)
+        self.form("/refunds/mark", claim="1", received="0", status=400)
+        self.form(self.url + "file/delete", status=400)
+        self.count(1)

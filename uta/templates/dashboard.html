@@ -38,7 +38,19 @@
 {% for id,title,ic,color in [('netBalance','Net Balance','database','navy'),('totalInPayment','Total In Payment','arrow-down','green'),('totalOutPayment','Total Out Payment','arrow-up','red')] %}
  <section class="paper metric {{color}}"><span class="tile">{{icon(ic)}}</span><div>{{title}}<strong>Rs. <span id="{{id}}">0</span></strong></div></section>
 {% endfor %}
+<a class="paper metric refund-count" data-pending="{{ refund_pending }}" href="/refunds/pending">
+ <span class="tile"><i class="far fa-clock"></i></span><div>Pending Refunds<strong>{{ refund_pending }}</strong><small>Across all refund files</small></div><i class="fas fa-arrow-right"></i>
+</a>
 </div>
+<style>
+@media(min-width:1250px){.desk .metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.desk .metrics .metric{padding:16px;gap:12px}.desk .metrics .metric strong{font-size:clamp(19px,1.56vw,28px)}.desk .metrics .tile{height:46px;width:46px;flex:none}}
+@media(min-width:701px) and (max-width:1249px){.desk .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.desk .metrics{grid-template-columns:1fr}}
+.desk .refund-count{color:inherit;text-decoration:none;--ink:#aa5700;--refund-bg:#fff2d9}
+.desk .refund-count[data-pending="0"]{--ink:#087557;--refund-bg:#e2f8ed}
+.desk .refund-count .tile{background:var(--refund-bg);color:var(--ink);font-size:22px}
+.desk .refund-count:hover{border-color:var(--ink)}.refund-count strong,.refund-count .fa-arrow-right{color:var(--ink)}.refund-count .fa-arrow-right{margin-left:auto}.refund-count small{font-size:12px}
+</style>
 <div class="duo">
  <section class="paper overview">
  <h2>{{icon('chart-no-axes-column')}}Payment Overview</h2>
