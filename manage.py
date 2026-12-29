@@ -112,7 +112,7 @@ def main():
                 "Integrity:",
                 db.execute("PRAGMA quick_check").fetchone()[0],
             )
-            for table in ("users", "docs", "files", "audit"):
+            for table in ("users", "docs", "files", "audit", "refund_batches", "refund_claims", "refund_documents", "refund_cheques"):
                 print(table, db.execute("SELECT count(*) FROM " + table).fetchone()[0])
     elif args.action == "migrate":
         from uta import web as app

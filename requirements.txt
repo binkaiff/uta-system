@@ -7,3 +7,5 @@ num2words==0.5.14
 argon2-cffi==25.1.0
 defusedxml==0.7.1
 Pillow==13.0.0
+
+pdfplumber>=0.11,<0.13

@@ -1,0 +1,13 @@
+{% extends 'refunds/base.html' %}
+{% block body %}
+<div class="top"><div><small>SLBFE · {{batches|length}} BATCHES</small><h2>{{period or 'All claims'}}</h2></div><button onclick="document.getElementById('create').showModal()">+ New claim batch</button></div>
+<dialog id="create"><button class="close soft" onclick="this.closest('dialog').close()">Close</button><h2>New claim batch</h2>
+<form method="post" action="/refunds/create"><label>Batch name<input required name="title" placeholder="December 2026 · Claim 01"></label>
+<label>Claim date<input type="date" required name="claim_date" max="{{today}}" value="{{today}}"></label>{{upload('Claim')}}<button>Create batch</button></form></dialog>
+{{cards(stats)}}
+<section class="paper"><h2>Saved batches</h2><p>{{unmatched}} unmatched statement rows across these batches. Open a batch to review.</p>
+<div class="scroll"><table><thead><tr><th>Batch</th><th>Date</th><th>Claims</th><th>Received</th><th>Pending</th><th>Review</th><th>Cleared LKR</th></tr></thead><tbody>
+{% for b in batches %}<tr><td><a href="/refunds/batch/{{b.id}}/">{{b.title}}</a><small>{{b.id}}</small></td><td>{{b.claim_date}}</td><td>{{b.stats.total}}</td><td>{{b.stats.counts['Received']}}</td><td>{{b.stats.counts['Pending']}}</td><td>{{b.stats.counts['Review']}}</td><td>{{b.stats.cleared|lkr}}</td></tr>{% else %}<tr><td colspan="7">Create your first claim batch to get started.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{{registry(claims,states,status,period,view)}}
+{% endblock %}

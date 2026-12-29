@@ -28,6 +28,7 @@ ROLES = {
 def connect():
     db = sqlite3.connect(DB, timeout=25, isolation_level=None)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
     return db
 
 
@@ -49,6 +50,8 @@ def init():
             (secrets.token_urlsafe(48),),
         )
         os.chmod(DB, 0o600)
+        from .refund_storage import initialize
+        initialize(db)
         from . import signatures
         signatures.seed(db)
         return db.execute("SELECT v FROM meta WHERE k='secret'").fetchone()[0]

@@ -1,0 +1,46 @@
+{% macro cards(s) %}
+<div class="numbers-rf">
+{% for title,value,tone in [('Total claims',s.total,'ink'),('Received',s.counts['Received'],'green'),('Pending',s.counts['Pending'],'amber'),('Review',s.counts['Review'],'red'),('Completion',s.rate|string+'%','ink')] %}
+<div class="paper {{tone}}"><small>{{title}}</small><strong>{{value}}</strong></div>{% endfor %}
+</div>
+<div class="strip"><span>Listed <b>{{s.counts['Listed']}}</b></span><span>Cheque received <b>{{s.counts['Cheque received']}}</b></span><span>Rejected <b>{{s.counts['Rejected']}}</b></span><span>Received counts bank-cleared claims only.</span></div>
+<section class="paper"><h2>Financial summary <small> LKR</small></h2>
+<div class="figures">{% for label,value in [('Expected gross',s.expected),('Outstanding gross',s.outstanding),('Cheques recorded',s.recorded),('Bank cleared · net',s.cleared),('Deductions',s.deductions),('Stamp duty',s.stamp)] %}<div><small>{{label}}</small><b>{{value|lkr}}</b></div>{% endfor %}</div>
+<p>Expected and outstanding totals exclude rejected claims and {{s.unknown}} claims with unknown amounts. Fees include all recorded cheques.</p></section>
+{% endmacro %}
+{% macro upload(kind) %}
+<label>{{kind}} PDF or image · max 9 MB<input name="file" type="file" accept=".pdf,.png,.jpg,.jpeg" {{'required' if kind=='Cheque'}}></label>
+{% if kind!='Cheque' %}
+{% if kind=='Claim' %}<label>Expected per claim · LKR (optional)<input name="expected" type="number" min="0.01" step=".01" placeholder="Unknown"></label>{% endif %}
+<label>Manual rows (optional)<textarea name="rows" rows="3" placeholder="{{'Slip | Name | Passport | NIC | DOB | Departure | Job | Approval' if kind=='Claim' else 'Slip | Refund LKR | Passport | Name | Deposit LKR'}}"></textarea></label>
+<p>One row per line. Manual rows override extraction. For scans, save the file first, then use Read scan. Verify all slip numbers and amounts.</p>
+{% endif %}
+{% endmacro %}
+{% macro registry(claims,states,status,period,view) %}
+<section class="paper"><h2>{{'Pending refunds' if view=='pending' else 'Claim register'}} · {{claims|length}}</h2>
+<form method="get" class="filters">
+<label>Search<input name="q" value="{{request.args.get('q','')}}" placeholder="Name, NIC, passport, slip or batch"></label>
+<label>Claim period<input name="period" value="{{period}}" placeholder="YYYY or YYYY-MM" pattern="[0-9]{4}(-[0-9]{2})?"></label>
+{% if view!='pending' %}<label>Status<select name="status"><option value="">All statuses</option>{% for state in states %}<option {{'selected' if status==state}}>{{state}}</option>{% endfor %}</select></label>{% endif %}
+<button>Filter</button><a class="btn soft" href="{{request.path}}">Clear</a>
+<button class="soft" name="export" value="xlsx">Excel</button><button class="soft" name="export" value="pdf">PDF</button>
+{% if view=='pending' and claims %}<button name="export" value="letter">Follow-up letter</button>{% endif %}</form>
+<p>Age is measured from the claim date. Pending alerts start at 30, 60 and 90 days.</p>
+<div class="scroll"><table><thead><tr><th>Candidate</th><th>Bank slip</th><th>Claim date</th><th>Status</th><th>Pending days</th><th>Expected LKR</th><th>Batch</th></tr></thead>
+<tbody>{% for c in claims %}<tr><td><b>{{c.name}}</b><small>{{c.passport}}</small></td><td>{{c.slip}}</td><td>{{c.claim_date}}</td><td>{{badge(c)}}</td><td>{% if c.status=='Pending' %}<span class="badge {{'red' if c.days>=90 else 'orange' if c.days>=60 else 'amber' if c.days>=30 else 'ink'}}">{{c.days}} days</span>{% else %}—{% endif %}</td><td>{{c.expected|lkr or '—'}}</td><td><a href="/refunds/batch/{{c.batch}}/">{{c.title}}</a></td></tr>{% else %}<tr><td colspan="7">No claims match this view.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endmacro %}
+{% macro badge(c) %}<span class="badge {{'green' if c.status=='Received' else 'red' if c.status in ['Rejected','Review'] else 'amber' if c.status=='Pending' else 'ink'}}">{{c.status}}</span><small>{{c.reason}}</small>{% endmacro %}
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="uta-session" content="{{ session.csrf }}" data-version="{{ uta_version() }}">
+<title>Refund Management · UTA</title>
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/fa/css/all.min.css">
+<link rel="stylesheet" href="/static/workspace.css"><link rel="stylesheet" href="/static/refunds.css">
+<script src="/static/session.js"></script><script defer src="/static/ocr/tesseract.min.js"></script><script defer src="/static/refunds.js"></script></head>
+<body class="workspace">
+{% from '_workspace.html' import start with context %}
+{{start('Refund Management')}}
+<div class="rf">
+<nav class="tabs">{% for key,item,path in [('home','Overview','/refunds/'),('pending','Pending refunds','/refunds/pending'),('reports','Reports','/refunds/reports')] %}<a href="{{path}}" class="{{'selected' if view==key}}">{{item}}</a>{% endfor %}</nav>
+<div id="rfstatus" role="status" hidden></div>
+{% block body %}{% endblock %}</div></div></main></body></html>

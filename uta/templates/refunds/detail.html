@@ -1,0 +1,37 @@
+{% extends 'refunds/base.html' %}
+{% block body %}
+{% set path='/refunds/batch/'+batch.id %}
+<div class="top"><div><small>{{batch.id}} · {{batch.claim_date}}</small><h2>{{batch.title}}</h2></div><a class="btn" href="/refunds/reports?batch={{batch.id}}&export=xlsx">Export batch Excel</a></div>
+{{cards(stats)}}
+<section class="paper"><h2>Batch documents</h2>
+{% for d in docs %}<div class="doc"><a href="{{path}}/document/{{d.id}}"><i class="fa-solid fa-download"></i> {{d.kind}} · {{d.name}}</a>
+{% if d.kind!='Cheque' %}<button class="soft scan" data-kind="{{d.kind}}" data-url="{{path}}/document/{{d.id}}" data-pdf="{{1 if d.name.lower().endswith('.pdf') else 0}}">Read scan</button>{% endif %}</div>
+{% else %}<p>No uploaded documents.</p>{% endfor %}</section>
+<div class="pair">{% for kind in ['Claim','Statement'] %}<section class="paper" id="{{kind}}"><h2>{{'Add candidates' if kind=='Claim' else 'Add refund statement'}}</h2>
+<form method="post" action="{{path}}/add/{{kind}}">{{upload(kind)}}<button>Save {{kind|lower}} rows</button></form></section>{% endfor %}</div>
+<section class="paper"><h2>Claim reconciliation</h2><p>Verify slip, passport and expected gross amount before recording payment. Allocated claims are locked.</p>
+<div class="scroll"><table><thead><tr><th>Candidate</th><th>Slip</th><th>Expected LKR</th><th>Matched LKR</th><th>Status</th><th>Action</th></tr></thead>
+<tbody>{% for c in claims %}<tr><td><b>{{c.name}}</b><small>{{c.passport}} · {{c.nic}}</small><small>{{c.job}} {{c.departure}}</small></td><td>{{c.slip}}</td><td>{{c.expected|lkr or '—'}}</td><td>{{c.gross|lkr or '—'}}</td><td>{{badge(c)}}</td><td>
+{% if c.cheque %}{{c.cheque}}{% else %}<button class="soft" onclick="document.getElementById('c{{c.id}}').showModal()">Edit</button>
+<dialog id="c{{c.id}}"><button class="soft close" onclick="this.closest('dialog').close()">Close</button><h2>Edit claim</h2><form method="post" action="{{path}}/claim/{{c.id}}">
+{% for key in ['name','passport','nic','slip','expected','rejection'] %}<label>{{'Rejection reason · clear to reopen' if key=='rejection' else key|capitalize}}<input name="{{key}}" value="{{c.expected|lkr if key=='expected' else c[key]}}"></label>{% endfor %}<button>Update claim</button></form></dialog>{% endif %}</td></tr>{% else %}<tr><td colspan="6">No rows detected. Read a scan or enter rows above.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="paper"><h2>Statement lines · {{lines|length}}</h2><p>All statement rows LKR {{lines|sum(attribute='amount')|lkr}} · Unassigned gross LKR {{((lines|sum(attribute='amount'))-stats.recorded-stats.charges)|lkr}}. Includes unmatched and duplicate rows.</p>
+{% for l in lines %}<form class="line" method="post" action="{{path}}/line/{{l.id}}">
+<label>Slip<input required name="slip" value="{{l.slip}}" {{'readonly' if l.locked}}></label><label>Passport<input name="passport" value="{{l.passport}}" {{'readonly' if l.locked}}></label><label>Refund LKR<input name="amount" value="{{l.amount|lkr}}" {{'readonly' if l.locked}}></label>
+{% if l.locked %}<b>Allocated</b>{% else %}<button class="soft">Correct</button><button name="remove" value="yes" data-confirm="Remove this statement line?" class="soft">Remove</button>{% endif %}
+{% if l.unmatched %}<span class="badge red">Unmatched {{l.owner or ''}}</span>{% endif %}</form>{% else %}<p>No statement lines yet.</p>{% endfor %}</section>
+<section class="paper"><h2>Record payment cheque</h2><p>Select the listed claims covered by this cheque. Only whole claims can be assigned. Verify all fields before saving.</p>
+<form method="post" action="{{path}}/cheque" id="allocate" data-confirm="Record this cheque and lock its claims?">
+{% for c in claims if c.status=='Listed' %}<label class="pick"><input type="checkbox" name="claim" value="{{c.id}}" data-cents="{{c.gross}}">{{c.slip}} · {{c.name}} · LKR {{c.gross|lkr}}</label>
+{% else %}<p>No unallocated matches.</p>{% endfor %}
+<div class="fields"><label>Cheque number<input name="number" required></label><label>Voucher<input name="voucher"></label><label>Cheque date<input type="date" name="issued" required max="{{today}}"></label>
+{% for key in ['deductions','stamp','amount'] %}<label>{{'Net cheque amount' if key=='amount' else key|capitalize}} · LKR<input type="number" step="0.01" min="0" value="{{'' if key=='amount' else '0'}}" required name="{{key}}"></label>{% endfor %}</div>
+{{upload('Cheque')}}<b id="balance">Select claims to calculate the net cheque amount.</b><button>Record cheque</button></form></section>
+<section class="paper"><h2>Bank clearance &amp; Accounts</h2>
+{% for ch in cheques %}<div class="doc"><div><b>{{ch.number}} · LKR {{ch.amount|lkr}}</b><small>Issued {{ch.issued}} · {{ch.voucher}} · Fees LKR {{(ch.deductions+ch.stamp)|lkr}}</small></div>
+{% if ch.link %}<span class="badge green">Posted · {{ch.link.month}}</span>
+{% elif ch.cleared %}<form method="post" action="{{path}}/post/{{ch.id}}" data-confirm="Post this net amount to Accounts once? Check for any prior manual payment.">
+<label class="pick"><input type="checkbox" name="confirm" value="yes" required>No previous manual entry · {{ch.cleared}}</label><button>Post IN payment</button></form>
+{% else %}<form method="post" action="{{path}}/clear/{{ch.id}}" data-confirm="Confirm bank clearance? This marks all linked candidates received."><label>Bank clearance date<input type="date" name="cleared" required min="{{ch.issued}}" max="{{today}}"></label><label class="pick"><input type="checkbox" required name="confirm" value="yes">Bank confirmed</label><button>Mark cleared</button></form>{% endif %}</div>
+{% else %}<p>No cheques recorded.</p>{% endfor %}</section>
+{% endblock %}

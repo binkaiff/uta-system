@@ -69,6 +69,8 @@ CHEQUE_DEPOSITS_FILE: str
 BACKUP_MONTHS_FILE: str
 
 guard.install(app, sys.modules[__name__])
+from .refund_module import bp as refund_bp
+app.register_blueprint(refund_bp)
 CHEQUE_SECTION_MARKER = "CHEQUE DEPOSITS"
 ALLOWED_CHEQUE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 
@@ -3312,6 +3314,10 @@ def recalculate_and_sort_sheet(ws):
 @app.route("/save_records", methods=["POST"])
 @login_required
 def save_records():
+    return _save_account_rows(request.get_json(silent=True) or {})
+
+
+def _save_account_rows(payload):
     """Save manual rows or an Excel import with strict count verification.
 
     Manual entry always appends to the active month. Excel import may target the month
@@ -3328,7 +3334,6 @@ def save_records():
                 }
             )
 
-        payload = request.get_json(silent=True) or {}
         records = payload.get("records", [])
         if not isinstance(records, list) or not records:
             return jsonify({"success": False, "message": "No records to save"})
@@ -3398,6 +3403,10 @@ def save_records():
             target_month = active_month
             import_mode = "append"
 
+        if import_mode == "replace" and g.db.execute(
+            "SELECT 1 FROM refund_account_links WHERE month=?", (target_month,)
+        ).fetchone():
+            return guard.fail("Replace blocked: this month contains linked refund income.", 409)
         months_data = load_months_data()
         target_created = False
         if target_month in load_backup_months():

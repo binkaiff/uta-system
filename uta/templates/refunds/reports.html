@@ -1,0 +1,3 @@
+{% extends 'refunds/base.html' %}
+{% block body %}<div><h2>Reports · {{period or 'All claim dates'}}</h2><p>Filter below by claim year or month. Totals cover the entire period. Search and status narrow the register and downloads only. Unfiltered Excel includes recorded cheques.</p></div>
+{{cards(stats)}}{{registry(claims,states,status,period,view)}}{% endblock %}

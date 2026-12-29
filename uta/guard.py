@@ -189,7 +189,7 @@ def install(app, mod):
         ) or (ep == "save_records" and payload.get("import_mode") == "replace"):
             if role(g.actor) != "admin":
                 return fail("Administrator access required.", 403)
-        if ep in ("open_candidate_from_accounts", "render_document", "activity"):
+        if ep in ("open_candidate_from_accounts", "render_document", "activity", "refunds.parse_scan"):
             return
         mutate = write and ep != "preview_excel_records"
         if system == "accounts":
@@ -202,7 +202,7 @@ def install(app, mod):
             if not re.fullmatch("[a-zA-Z0-9_-]{12,100}", token):
                 return fail("Missing submission ID. Refresh and retry.")
             raw = json.dumps(
-                payload if request.is_json else request.form.to_dict(), sort_keys=True
+                payload if request.is_json else request.form.to_dict(flat=not ep.startswith("refunds.")), sort_keys=True
             )
             digest = hashlib.sha256((request.method + request.path + raw).encode())
             for f in request.files.values():
@@ -227,12 +227,23 @@ def install(app, mod):
                 or request.method in ("PUT", "DELETE")
                 or payload.get("import_mode") == "replace"
                 or request.form.get("deposit_id")
-                or ep == "add_cheque_deposit_to_excel"
+                or ep in ("add_cheque_deposit_to_excel", "refunds.edit_line", "refunds.clear", "refunds.post_income")
             ):
                 st.snapshot("critical")
             g.pending = (token, digest)
+        # Refunds use the same session, revision, audit and transaction as Accounts.
+        if ep.startswith("refunds.") and ep != "refunds.post_income":
+            return
         if system == "accounts":
             st.working_copy(mod, ep)
+            if ep in ("delete_record_from_month", "update_record_in_month") and db.execute(
+                "SELECT 1 FROM refund_account_links WHERE uid=?", (payload.get("record_id"),)
+            ).fetchone():
+                return fail("This entry is linked to a cleared refund.", 409)
+            if ep == "delete_backup_month" and db.execute(
+                "SELECT 1 FROM refund_account_links WHERE month=?", (payload.get("month_name"),)
+            ).fetchone():
+                return fail("This archived month contains refund income.", 409)
             if ep == "save_records":
                 records = payload.get("records")
                 if payload.get("import_mode") == "replace" and (
