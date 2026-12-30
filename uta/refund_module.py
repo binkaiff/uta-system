@@ -28,7 +28,7 @@ def invalid(e):
 @bp.errorhandler(sqlite3.IntegrityError)
 def duplicate(e):
     return guard.fail(
-        "Duplicate bank slip or document. Check existing batches before retrying.",
+        "This change conflicts with a linked record. Refresh and try again.",
         409,
     )
 
@@ -173,14 +173,6 @@ def add_claims(b, doc=None, text=""):
         slip = parse.normalize_slip(r["bank_slip"])
         if not r["recruit_name"] or not r["passport"]:
             raise ValueError("Name and passport required.")
-        dupe = rows(
-            "SELECT title FROM refund_batches JOIN refund_claims ON batch=refund_batches.id WHERE slip=?",
-            slip,
-        )
-        if dupe:
-            raise ValueError(
-                f"Slip {slip} already in {dupe[0]['title']}. Check the recycle bin too. Nothing saved."
-            )
         g.db.execute(
             """INSERT INTO refund_claims(batch,slip,name,passport,nic,dob,departure,job,approval)
             VALUES(?,?,?,?,?,?,?,?,?)""",
@@ -289,8 +281,8 @@ def claim(i):
 def mark():
     ids = request.form.getlist("claim")
     value = field("received", True)
-    if not ids or len(ids) > 1000 or value not in ("0", "1"):
-        raise ValueError("Select 1–1,000 claims.")
+    if len(ids) != 1 or value not in ("0", "1"):
+        raise ValueError("Choose one claim.")
     count = 0
     stamp = today().isoformat() if value == "1" else None
     for i in dict.fromkeys(ids):
@@ -302,7 +294,7 @@ def mark():
         g.db.execute("UPDATE refund_tracking SET received=? WHERE claim=?", (stamp, i))
         log(c["batch"], "Marked received" if stamp else "Returned to pending", i)
         count += 1
-    return success(f"{count} updated.")
+    return success("Marked received" if stamp else "Returned to pending")
 
 
 @bp.post("/row/<int:i>/<any(edit,delete,restore):action>")
@@ -419,3 +411,34 @@ def index(view="home", b=None):
         period=period,
         q=request.args.get("q", ""),
     )
+
+
+@bp.post("/purge/<any(file,row):kind>/<key>")
+def purge(kind, key):
+    if guard.role(g.actor) != "admin":
+        return guard.fail("Administrator access required.", 403)
+    if field("confirm") != "permanent":
+        raise ValueError("Confirm permanent deletion first.")
+    db = g.db
+    if kind == "file":
+        active(key, True)
+        if rows("SELECT 1 FROM refund_cheques WHERE batch=?", key):
+            raise ValueError("Files linked to historical payments cannot be erased.")
+        db.execute(
+            "DELETE FROM refund_tracking WHERE claim IN (SELECT id FROM refund_claims WHERE batch=?)",
+            (key,),
+        )
+        for table in ("history", "lines", "documents", "claims", "file_state"):
+            db.execute("DELETE FROM refund_" + table + " WHERE batch=?", (key,))
+        db.execute("DELETE FROM refund_batches WHERE id=?", (key,))
+    else:
+        if not key.isdecimal():
+            raise ValueError("Invalid claim number.")
+        c = claim(int(key))
+        if not c["deleted"]:
+            raise ValueError("Move this claim to the recycle bin first.")
+        db.execute("DELETE FROM refund_history WHERE claim=?", (key,))
+        db.execute("DELETE FROM refund_tracking WHERE claim=?", (key,))
+        db.execute("DELETE FROM refund_claims WHERE id=?", (key,))
+        log(c["batch"], "Permanently removed one claim")
+    return success("Permanently deleted")

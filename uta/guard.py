@@ -185,7 +185,7 @@ def install(app, mod):
             "delete_month",
             "restore_backup_month",
             "backup_page",
-            "activity",
+            "activity","delete_activity","refunds.purge",
         ) or (ep == "save_records" and payload.get("import_mode") == "replace"):
             if role(g.actor) != "admin":
                 return fail("Administrator access required.", 403)
@@ -227,12 +227,12 @@ def install(app, mod):
                 or request.method in ("PUT", "DELETE")
                 or payload.get("import_mode") == "replace"
                 or request.form.get("deposit_id")
-                or ep in ("add_cheque_deposit_to_excel", "refunds.edit_line", "refunds.clear", "refunds.post_income")
+                or ep in ("add_cheque_deposit_to_excel", "refunds.purge")
             ):
                 st.snapshot("critical")
             g.pending = (token, digest)
         # Refunds use the same session, revision, audit and transaction as Accounts.
-        if ep.startswith("refunds.") and ep != "refunds.post_income":
+        if ep.startswith("refunds.") or ep == "delete_activity":
             return
         if system == "accounts":
             st.working_copy(mod, ep)
@@ -342,10 +342,9 @@ def install(app, mod):
                 "INSERT INTO requests VALUES(?,?,?,?,?)",
                 (g.actor, token, digest, res.get_data(as_text=True), int(time.time())),
             )
-            db.execute(
-                "INSERT INTO audit(actor,event,detail) VALUES(?,?,?)",
-                (g.actor, request.endpoint, request.path),
-            )
+            if request.endpoint != "delete_activity":
+                db.execute("INSERT INTO audit(actor,event,detail) VALUES(?,?,?)",
+                           (g.actor, request.endpoint, request.path))
             res.headers["X-UTA-Version"] = revision()
             db.commit()
         return res

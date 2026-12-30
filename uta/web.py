@@ -2388,9 +2388,11 @@ def dashboard():
 
     current_month_display = get_current_month_display()
 
+    stats = get_stats().get_json()
     return render_template(
         "dashboard.html",
-        refund_pending=refund_pending_count(),
+        refund_pending=stats["refund_pending"],
+        initial_stats=stats,
         months_data=months_data,
         yearly_months=group_months_by_year(months_data),
         active_month=active_month,
@@ -2597,6 +2599,7 @@ def enter_records():
     end = start.replace(day=calendar.monthrange(start.year, start.month)[1])
     return render_template(
         "enter_records.html",
+        next_ref=f"UTA-{get_next_reference_number(active_month):02d}",
         first_day=start.date().isoformat(),
         last_day=end.date().isoformat(),
         active_month=active_month,
@@ -3617,7 +3620,7 @@ def get_next_reference():
     if not active_month:
         return jsonify({"next_reference": "No Active Month"})
     try:
-        total_records = repair_month_records_file(active_month)
+        total_records = get_next_reference_number(active_month) - 1
         response = jsonify({"next_reference": f"UTA-{total_records + 1:02d}"})
         response.headers["Cache-Control"] = (
             "no-store, no-cache, must-revalidate, max-age=0"
@@ -3644,7 +3647,6 @@ def get_stats():
     if active_month:
         filename = os.path.join(EXCEL_DIR, f"{active_month}.xlsx")
         if os.path.exists(filename):
-            repair_month_records_file(active_month)
             with RECORD_IO_LOCK:
                 wb = load_workbook(filename, data_only=False)
                 ws = wb.active
@@ -3667,6 +3669,7 @@ def get_stats():
 
     response = jsonify(
         {
+            "refund_pending": refund_pending_count(),
             "total_months": total_months,
             "total_records": total_records,
             "total_in_payment": total_in_payment,
@@ -3694,7 +3697,6 @@ def get_month_stats(month_name):
         if not os.path.exists(filename):
             return jsonify({"error": "Month not found"}), 404
 
-        repair_month_records_file(month_name)
         with RECORD_IO_LOCK:
             wb = load_workbook(filename, data_only=False)
             ws = wb.active
@@ -4454,8 +4456,40 @@ def download_excel(month_name):
 def activity():
     return render_template(
         "activity.html",
-        events=g.db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300"),
+        events=g.db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300").fetchall(),
+        event_total=g.db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
     )
+
+
+@app.post("/activity/delete")
+@login_required
+def delete_activity():
+    data = request.get_json(silent=True) or {}
+    if guard.role(g.actor) != "admin":
+        return guard.fail("Admin required.", 403)
+    if data.get("confirm") != "delete":
+        return guard.fail("Confirm deletion.")
+    if data.get("all") is True:
+        current = g.db.execute("SELECT count(*),max(id) FROM audit").fetchone()
+        if tuple(current) != (data.get("total"), data.get("latest")):
+            return guard.fail(
+                "Activity changed. Refresh and check before clearing.", 409
+            )
+        removed = g.db.execute("DELETE FROM audit").rowcount
+    else:
+        ids = data.get("ids")
+        if (
+            not isinstance(ids, list)
+            or not 1 <= len(ids) <= 300
+            or not all(type(i) is int and 0 < i < 2**63 for i in ids)
+        ):
+            return guard.fail("Choose one or more events.")
+        removed = g.db.executemany(
+            "DELETE FROM audit WHERE id=?", [(i,) for i in ids]
+        ).rowcount
+        if removed != len(ids):
+            return guard.fail("Activity changed. Refresh first.", 409)
+    return jsonify(success=True, removed=removed)
 
 
 from . import signatures

@@ -34,7 +34,7 @@
                         </div>
                     </div>
                     <div class="ref-preview" id="nextRefPreview">
-                        <i class="fas fa-tag"></i> Next: Loading...
+                        <i class="fas fa-tag"></i> Next: {{ next_ref }}
                     </div>
                 </div>
             </div>
@@ -195,7 +195,7 @@
         let excelImportContext = null;
 
         document.addEventListener('DOMContentLoaded', function() {
-            loadNextReference();
+
             initializeForms();
             updateDate();
             setupExcelImport();

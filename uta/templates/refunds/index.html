@@ -1,7 +1,12 @@
 {% from '_workspace.html' import start with context %}
 {% macro btn(icon,label) %}<i class="fas fa-{{icon}}"></i> {{label}}{% endmacro %}
-{% macro restore(route) %}
-<form action="/refunds/{{route}}/restore" method="post"><button>{{btn('rotate-left','Restore')}}</button></form>
+{% macro restore(route,label) %}
+<div class="line"><form action="/refunds/{{route}}/restore" method="post" data-confirm="Restore this refund item?"><button>{{btn('rotate-left','Restore')}}</button></form>
+{% if is_admin %}
+{% set parts=route.split('/') %}
+<form action="/refunds/purge/{{'file' if parts[0]=='batch' else 'row'}}/{{parts[1]}}" method="post" data-confirm="Permanently delete {{label}}{{' and all its claims and attachments' if parts[0]=='batch' else ''}}? This cannot be undone.">
+<input type="hidden" name="confirm" value="permanent"><button class="danger">{{btn('trash','Delete permanently')}}</button></form>
+{% endif %}</div>
 {% endmacro %}
 {% macro fields(f=None) %}
 <label>File name<input name="title" maxlength="120" required value="{{f.title if f else ''}}" placeholder="December Refund 01"></label>
@@ -17,8 +22,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="uta-session" content="{{session.csrf}}" data-version="{{uta_version()}}">
 <title>Refund Management · UTA</title>
-{% for css in ['style','workspace','fa/css/all.min','refunds'] %}<link rel="stylesheet" href="/static/{{css}}.css?v=track2">{% endfor %}
-<script src="/static/session.js"></script>
+{% for css in ['style','workspace','fa/css/all.min','refunds'] %}<link rel="stylesheet" href="/static/{{css}}.css?v=v6">{% endfor %}
+<script src="/static/session.js?v=6"></script>
 </head><body class="workspace">{{start('Refund Management')}}
 <div class="rf" inert>
 <div class="line"><p>Check the SLBFE payment PDF, then tick Received for each matching recruit.</p><button class="primary" data-open="create">{{btn('plus','Add refund file')}}</button></div>
@@ -31,9 +36,9 @@
 <nav class="tabs">{% for key,title,ic in [('home','All refunds','folder'),('pending','Pending','clock'),('received','Received','check'),('completed','Completed','circle-check'),('bin','Recycle bin','trash-can'),('history','History','clock-rotate-left')] %}
 <a class="{{'on' if view==key}}" href="/refunds/{{key if key!='home' else ''}}">{{btn(ic,title)}}</a>{% endfor %}</nav>
 {% if view=='bin' %}
-<section class="box pad"><h2>Recycle bin</h2><p>Restore a file first to recover its deleted rows. Slip numbers stay reserved.</p>
-{% for f in removed %}<div class="item"><div>{{f.title}} · {{f.deleted}}</div>{{restore('batch/'+f.id+'/file')}}</div>{% endfor %}
-{% for c in deleted %}<div class="item"><div>{{c.name}} · {{c.slip}} · {{c.title}}</div>{{restore('row/'+c.id|string)}}</div>{% endfor %}
+<section class="box pad"><h2>Recycle bin</h2><p>Restore a file first to recover its deleted rows.</p>
+{% for f in removed %}<div class="item"><div>{{f.title}} · {{f.deleted}}</div>{{restore('batch/'+f.id+'/file',f.title)}}</div>{% endfor %}
+{% for c in deleted %}<div class="item"><div>{{c.name}} · {{c.slip}} · {{c.title}}</div>{{restore('row/'+c.id|string,c.name)}}</div>{% endfor %}
 {% if not removed and not deleted %}<p>Recycle bin is empty.</p>{% endif %}</section>
 {% elif view=='history' %}
 <section class="box pad"><h2>Activity history</h2>
@@ -69,17 +74,17 @@
 {% if not f.claims %}<p class="pad">No rows extracted. Choose Read scan or Add rows.</p>{% endif %}
 {% else %}<div class="line pad"><h2>{{'Search results' if q else {'pending':'All pending refunds','received':'All received refunds','overdue':'Pending over 30 days','completed':'Completed files'}.get(view,'Refund claims')}}</h2><small>{{claims|length}} rows</small></div>{% endif %}
 <div class="line toolbar">{% if scope %}<div class="segments">{% for s in ['','Received','Pending'] %}<a class="{{'active' if s==status}}" href="?status={{s}}&amp;period={{period}}">{{s or 'All'}}</a>{% endfor %}</div>{% endif %}
-<button id="bulk" disabled>Mark received</button></div>
-<div class="scroll"><table><thead><tr><th><input type="checkbox" id="all" aria-label="Select pending rows"></th><th>Recruit / Passport</th><th>Bank slip</th><th>Status</th><th>Received</th><th>Edit</th></tr></thead>
+</div>
+<div class="scroll"><table><thead><tr><th>Recruit / Passport</th><th>Bank slip</th><th>Status</th><th>Received</th><th>Edit</th></tr></thead>
 <tbody>{% for c in claims %}
-<tr><td>{% if not c.locked and c.status=='Pending' %}<input class="pick" aria-label="Select {{c.name}}" type="checkbox" value="{{c.id}}">{% endif %}</td>
+<tr>
 <td><b>{{c.name}}</b><small>{{c.passport}}</small>{% if not scope %}<a href="/refunds/batch/{{c.batch}}/">{{c.title}}</a>{% endif %}{% if c.remarks %}<small>{{c.remarks}}</small>{% endif %}</td>
 <td>{{c.slip}}</td><td><span class="tag {{'done' if c.received else 'late' if c.late}}">{{c.status}}</span><small>{{c.received or c.rejection or (c.days|string+' days')}}</small></td>
 <td><input type="checkbox" class="tick" aria-label="Received {{c.name}}" value="{{c.id}}" {{'checked' if c.received}} {{'disabled' if c.locked or c.rejection}}></td>
 <td>{% if not c.locked and not c.rejection %}<button class="pencil" aria-label="Edit {{c.name}}" data-id="{{c.id}}" data-name="{{c.name}}" data-passport="{{c.passport}}" data-slip="{{c.slip}}" data-remarks="{{c.remarks or ''}}">{{btn('pen','')}}</button>{% else %}Locked{% endif %}</td></tr>
-{% else %}<tr><td colspan="6" class="pad">No matching claims.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<tr><td colspan="5" class="pad">No matching claims.</td></tr>{% endfor %}</tbody></table></div>
 <p class="foot">Tick Received after reviewing the payment PDF. Untick to return a claim to Pending.</p>
 </section></div>
-<dialog id="rowedit">{{close()}}<h2>Edit claim</h2><form method="post" id="rowform"><label>Recruit name<input name="name" maxlength="120" required></label><label>Passport<input name="passport" maxlength="30" required></label><label>Slip number<input name="slip" pattern="[0-9]{7,10}" required></label><label>Remarks<textarea name="remarks" maxlength="800"></textarea></label><div class="line"><button id="remove" class="danger" data-confirm="Move this claim to the recycle bin?" formnovalidate>Delete claim</button><button class="primary">Save changes</button></div></form></dialog>
+<dialog id="rowedit">{{close()}}<h2>Edit claim</h2><form method="post" id="rowform"><label>Recruit name<input name="name" maxlength="120" required></label><label>Passport<input name="passport" maxlength="30" required></label><label>Slip number<input name="slip" pattern="[0-9]{7,10}" required></label><label>Remarks<textarea name="remarks" maxlength="800"></textarea></label><div class="line"><button id="remove" type="button" class="danger" data-confirm="Move this claim to the recycle bin?" formnovalidate>Delete claim</button><button class="primary">Save changes</button></div></form></dialog>
 {% endif %}
-</div></div></main><script src="/static/refunds.js?v=track2"></script><script defer src="/static/ocr/tesseract.min.js"></script></body></html>
+</div></div></main><script src="/static/refunds.js?v=v6"></script><script defer src="/static/ocr/tesseract.min.js"></script></body></html>

@@ -37,7 +37,9 @@ class Refunds(unittest.TestCase):
                 "batches",
             ):
                 db.execute("DELETE FROM refund_" + name)
-            db.execute("DELETE FROM sqlite_sequence WHERE name='refund_lines'")
+            db.execute(
+                "DELETE FROM sqlite_sequence WHERE name IN ('refund_lines','refund_claims','refund_documents')"
+            )
         self.t = suite.Test()
         self.t.setUp()
         self.c = self.t.c
@@ -62,7 +64,8 @@ class Refunds(unittest.TestCase):
     def test_flow(self):
         self.batch()
         self.count(2)
-        self.form("/refunds/mark", claim=["1", "2"], received="1")
+        self.form("/refunds/mark", claim="1", received="1")
+        self.form("/refunds/mark", claim="2", received="1")
         self.count(0)
         self.assertIn("October", self.c.get("/refunds/completed").text)
         self.assertIn(self.day, self.c.get("/refunds/received").text)
@@ -105,10 +108,9 @@ class Refunds(unittest.TestCase):
             title="Duplicate",
             claim_date=self.day,
             rows="90000003 | DEMO C | N0000003\n90000001 | ABC | N0000001",
-            status=400,
         )
-        self.count(1)
-        self.assertNotIn("Duplicate", self.c.get("/refunds/").text)
+        self.count(3)
+        self.assertIn("Duplicate", self.c.get("/refunds/").text)
 
     def test_permissions(self):
         self.assertEqual(self.c.post("/refunds/create").status_code, 403)
@@ -154,7 +156,6 @@ class Refunds(unittest.TestCase):
             slip="90000002",
             name="DEMO A",
             passport="N0000001",
-            status=409,
         )
         self.count(2)
 
@@ -170,3 +171,95 @@ class Refunds(unittest.TestCase):
         self.form("/refunds/mark", claim="1", received="0", status=400)
         self.form(self.url + "file/delete", status=400)
         self.count(1)
+
+    def test_repeat_and_purge(self):
+        doc = pdf("demo")[0].getvalue()
+
+        def create():
+            return self.form(
+                "/refunds/create",
+                title="File",
+                claim_date=self.day,
+                file=(BytesIO(doc), "doc.pdf"),
+                rows="90000001 | DEMO A | N0000001",
+            )["redirect"]
+
+        path = create()
+        self.assertNotIn('class="pick"', self.c.get(path).text)
+        purge = "/refunds/purge/file/" + path.split("/")[-2]
+        self.form(purge, confirm="permanent", status=400)
+        self.form(path + "file/delete")
+        second = create()
+        self.form(purge, status=400)
+        self.form(purge, confirm="permanent")
+        self.count(1)
+        self.assertEqual(self.c.get(second + "document/2").data, doc)
+        self.form("/refunds/row/2/delete")
+        self.form("/refunds/purge/row/2", confirm="permanent")
+        self.count(0)
+        with storage.closing(storage.connect()) as db:
+            self.assertEqual(
+                db.execute("SELECT count(*) FROM refund_claims").fetchone()[0], 0
+            )
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_activity_controls(self):
+        self.batch()
+        with storage.closing(storage.connect()) as db:
+            db.executemany(
+                "INSERT INTO audit(actor,event) VALUES('demo','test')", [()] * 305
+            )
+            n, last = db.execute("SELECT count(*),max(id) FROM audit").fetchone()
+        url = "/activity/delete"
+        self.t.send(url, {"ids": [last]}, status=400)
+        self.t.send(url, {"ids": [last, last - 1], "confirm": "delete"})
+        self.t.send(
+            url,
+            {"all": True, "total": n, "latest": last, "confirm": "delete"},
+            status=409,
+        )
+        r = self.t.send(
+            url, {"all": True, "total": n - 2, "latest": last - 2, "confirm": "delete"}
+        )
+        self.assertEqual(r.json["removed"], n - 2)
+        self.assertIn("No activity yet", self.c.get("/activity").text)
+        self.count(2)
+        self.t.send("/logout?system=accounts")
+        storage.user("clerk", "accounts", suite.pw)
+        self.t.login("clerk")
+        self.t.send(url, {"confirm": "delete", "ids": [1]}, status=403)
+        self.form("/refunds/purge/row/1", confirm="permanent", status=403)
+
+    def test_upgrade_repeat(self):
+        import sqlite3
+        from uta.refund_storage import initialize
+
+        with storage.closing(sqlite3.connect(":memory:", isolation_level=None)) as db:
+            db.executescript("""
+                PRAGMA foreign_keys=ON;
+                CREATE TABLE refund_batches(id TEXT PRIMARY KEY,title TEXT,claim_date TEXT,actor TEXT);
+                CREATE TABLE refund_claims(id INTEGER PRIMARY KEY, batch TEXT REFERENCES refund_batches,slip TEXT UNIQUE NOT NULL);
+                CREATE TABLE refund_documents(id INTEGER PRIMARY KEY, batch TEXT REFERENCES refund_batches,digest TEXT UNIQUE NOT NULL,content BLOB);
+                CREATE TABLE refund_tracking(claim INTEGER PRIMARY KEY REFERENCES refund_claims,received TEXT,remarks TEXT,deleted TEXT);
+                INSERT INTO refund_batches VALUES('a','demo','2026-01-01','admin');
+                INSERT INTO refund_claims VALUES(9,'a','11');
+                INSERT INTO refund_tracking VALUES(9,'2026-01-02','ok',NULL);
+                INSERT INTO refund_documents VALUES(4,'a','xyz',X'AB');
+            """)
+            initialize(db)
+            initialize(db)
+            db.execute("INSERT INTO refund_claims(batch,slip) VALUES('a','11')")
+            db.execute("INSERT INTO refund_documents(batch,digest) VALUES('a','xyz')")
+            self.assertEqual(
+                db.execute(
+                    "SELECT received FROM refund_tracking JOIN refund_claims ON claim=id"
+                ).fetchone()[0],
+                "2026-01-02",
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT hex(content) FROM refund_documents WHERE id=4"
+                ).fetchone()[0],
+                "AB",
+            )
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())

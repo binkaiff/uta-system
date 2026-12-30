@@ -22,11 +22,11 @@
     function clear() {
         try { window.sessionStorage.removeItem(key()); } catch (e) { /* private mode */ }
     }
-    function restore() {
+    async function restore() {
         let data;
         try { data = JSON.parse(window.sessionStorage.getItem(key()) || 'null'); } catch (e) { return; }
         if (!data || typeof data !== 'object') return;
-        if (new URLSearchParams(location.search).has('edit') && !window.confirm('Restore your unsaved edits in this tab? Cancel to use the saved document.')) {clear();return;}
+        if (new URLSearchParams(location.search).has('edit') && !await UTA.confirm('Restore your unsaved edits in this tab? Cancel to use the saved document.')) {clear();return;}
         try {
             // Restore an explicit removal too. Older drafts may have no selection field.
             if (Object.prototype.hasOwnProperty.call(data, 'signatureSlot')) {

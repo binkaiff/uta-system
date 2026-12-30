@@ -9,15 +9,57 @@ def today():
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
 
 
+def allow_repeat_uploads(db):
+    # SQLite cannot drop UNIQUE autoindexes. Preserve all child references and IDs.
+    tables = ("refund_documents", "refund_claims")
+
+    def legacy(name):
+        return any(idx[3] == "u" for idx in db.execute(f"PRAGMA index_list({name})"))
+
+    if not any(map(legacy, tables)):
+        return
+    if db.in_transaction:
+        raise RuntimeError("Initialize outside an open transaction")
+    db.execute("PRAGMA foreign_keys=OFF")
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        for name in tables:
+            if not legacy(name):
+                continue
+            schema = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (name,)
+            ).fetchone()[0]
+            if schema.count("UNIQUE") != 1 or "id INTEGER PRIMARY KEY," not in schema:
+                raise RuntimeError("Unexpected legacy schema for " + name)
+            rebuild = (
+                schema.replace(name, name + "_v6", 1)
+                .replace(" UNIQUE", "")
+                .replace(
+                    "id INTEGER PRIMARY KEY,", "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                )
+            )
+            db.execute(rebuild)
+            db.execute(f"INSERT INTO {name}_v6 SELECT * FROM {name}")
+            db.execute(f"DROP TABLE {name}")
+            db.execute(f"ALTER TABLE {name}_v6 RENAME TO {name}")
+        if db.execute("PRAGMA foreign_key_check").fetchone():
+            raise RuntimeError("Refund migration failed reference checks")
+        db.commit()
+    finally:
+        if db.in_transaction:
+            db.rollback()
+        db.execute("PRAGMA foreign_keys=ON")
+
+
 def initialize(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS refund_batches(
         id TEXT PRIMARY KEY, title TEXT NOT NULL, claim_date TEXT NOT NULL, actor TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS refund_documents(
-        id INTEGER PRIMARY KEY, batch TEXT REFERENCES refund_batches, kind TEXT, name TEXT,
-        digest TEXT NOT NULL UNIQUE, content BLOB NOT NULL);
+        id INTEGER PRIMARY KEY AUTOINCREMENT, batch TEXT REFERENCES refund_batches, kind TEXT, name TEXT,
+        digest TEXT NOT NULL, content BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS refund_claims(
-        id INTEGER PRIMARY KEY, batch TEXT REFERENCES refund_batches, slip TEXT UNIQUE NOT NULL,
+        id INTEGER PRIMARY KEY AUTOINCREMENT, batch TEXT REFERENCES refund_batches, slip TEXT NOT NULL,
         name TEXT NOT NULL, passport TEXT NOT NULL, nic TEXT, dob TEXT, departure TEXT,
         job TEXT, approval TEXT, expected INTEGER, rejection TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS refund_lines(
@@ -44,6 +86,9 @@ def initialize(db):
         at TEXT DEFAULT(datetime('now','+330 minutes')));
     CREATE INDEX IF NOT EXISTS refund_events ON refund_history(batch,id);
     """)
+    allow_repeat_uploads(db)
+    db.execute("CREATE INDEX IF NOT EXISTS refund_claim_batch ON refund_claims(batch)")
+    db.execute("CREATE INDEX IF NOT EXISTS refund_doc_batch ON refund_documents(batch)")
 
 
 def rows(sql, *params):

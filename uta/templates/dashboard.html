@@ -34,9 +34,9 @@
  <div>No active month</div><button class="btn-create-month primary" onclick="showCreateModal()">{{icon('plus')}}Create New Month</button>
  {% endif %}
 </section>
-<div class="metrics">
+<div class="metrics" data-stats='{{ initial_stats|tojson }}'>
 {% for id,title,ic,color in [('netBalance','Net Balance','database','navy'),('totalInPayment','Total In Payment','arrow-down','green'),('totalOutPayment','Total Out Payment','arrow-up','red')] %}
- <section class="paper metric {{color}}"><span class="tile">{{icon(ic)}}</span><div>{{title}}<strong>Rs. <span id="{{id}}">0</span></strong></div></section>
+ <section class="paper metric {{color}}"><span class="tile">{{icon(ic)}}</span><div>{{title}}<strong>Rs. <span id="{{id}}">{{ "{:,}".format(initial_stats[{'netBalance':'net_balance','totalInPayment':'total_in_payment','totalOutPayment':'total_out_payment'}[id]]) }}</span></strong></div></section>
 {% endfor %}
 <a class="paper metric refund-count" data-pending="{{ refund_pending }}" href="/refunds/pending">
  <span class="tile"><i class="far fa-clock"></i></span><div>Pending Refunds<strong>{{ refund_pending }}</strong><small>Across all refund files</small></div><i class="fas fa-arrow-right"></i>
@@ -54,7 +54,7 @@
 <div class="duo">
  <section class="paper overview">
  <h2>{{icon('chart-no-axes-column')}}Payment Overview</h2>
- {% for k in ['IN','OUT'] %}<div class="bar"><b>{{k}}</b><div><i id="bar{{k}}"></i></div><strong id="figure{{k}}">0</strong></div>{% endfor %}
+ {% for k in ['IN','OUT'] %}<div class="bar"><b>{{k}}</b><div><i id="bar{{k}}"></i></div><strong id="figure{{k}}">{{ "{:,}".format(initial_stats.total_in_payment if k=="IN" else initial_stats.total_out_payment) }}</strong></div>{% endfor %}
  </section>
  <section class="paper summarybox"><h2>{{icon('layers')}}Records Summary</h2>
  <div class="facts">
@@ -242,14 +242,14 @@
 
 
 
-        function loadStats() {
+        function loadStats(initial) {
 
-            fetch('/get_stats')
-
-                .then(response => response.json())
+            (initial ? Promise.resolve(initial) : fetch('/get_stats').then(response => response.json()))
 
                 .then(data => {
 
+                    const pending = document.querySelector('.refund-count');
+                    pending.dataset.pending = pending.querySelector('strong').textContent = data.refund_pending;
                     document.getElementById('totalMonths').textContent = data.total_months || 0;
 
                     document.getElementById('activeMonth').textContent = data.active_month_display || 'None';
@@ -278,7 +278,7 @@
 
         function loadMonthStats() {
 
-            const monthCards = document.querySelectorAll('.month-card');
+            const monthCards = document.querySelectorAll('.year-months-panel:not([hidden]) .month-card');
 
             monthCards.forEach(card => {
 
@@ -493,6 +493,7 @@
             document.querySelectorAll('.year-months-panel').forEach(panel => {
                 panel.hidden = panel.id !== `year-panel-${year}`;
             });
+            loadMonthStats();
             document.getElementById('yearBackButton').hidden = false;
             document.getElementById('yearsHeading').textContent = `${year} Months`;
             document.getElementById('yearsDescription').textContent = 'View and manage monthly records for ' + year;
@@ -564,9 +565,9 @@
             created.textContent = new Date(created.textContent+'T12:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
         }
 
-        loadStats();
+        loadStats(JSON.parse(document.querySelector('.metrics').dataset.stats));
 
-        setTimeout(loadMonthStats, 500);
+
 
         setInterval(loadStats, 30000);
 

@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from contextlib import closing
 from dotenv import load_dotenv
 from argon2 import PasswordHasher
-from flask import g
+from flask import g, request
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -159,12 +159,21 @@ def bind(mod, root):
 
 
 def working_copy(mod, ep):
-    g.tmp = tempfile.TemporaryDirectory(dir=HOME)
-    root = Path(g.tmp.name)
+    read_month = ep in ("enter_records", "dashboard", "get_stats", "get_next_reference", "get_month_stats")
+    g.tmp = tempfile.TemporaryDirectory(dir=None if read_month else HOME)
+    root = Path(g.tmp.name).resolve()
     bind(mod, root)
     g.original = {}
     query = "SELECT path,content FROM files"
-    if ep not in (
+    params = ()
+    if read_month:
+        meta = g.db.execute("SELECT content FROM files WHERE path='months_data.json'").fetchone()
+        months = json.loads(meta[0]) if meta else {}
+        active = next((name for name, info in months.items() if info.get("status")=="active"), None)
+        month = (request.view_args or {}).get("month_name", active)
+        query += " WHERE path='months_data.json' OR path=?"
+        params = (f"excel_sheets/{month}.xlsx",)
+    elif ep not in (
         "delete_record_from_month",
         "update_record_in_month",
         "cheque_deposit_image",
@@ -173,7 +182,7 @@ def working_copy(mod, ep):
         "save_cheque_deposit",
     ):
         query += " WHERE path NOT LIKE 'cheque_slips/%'"
-    for path, content in g.db.execute(query):
+    for path, content in g.db.execute(query,params):
         p = root / path
         if not p.resolve().is_relative_to(root):
             raise ValueError("Invalid storage path")

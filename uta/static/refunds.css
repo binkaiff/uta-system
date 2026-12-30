@@ -52,11 +52,11 @@
 .rf .scroll{overflow:auto}
 .rf table{border-collapse:collapse;width:100%;font-size:13px;text-align:left}
 .rf :is(td,th){padding:11px;border-top:1px solid var(--border);color:inherit;white-space:nowrap}
-.rf td:nth-child(2){white-space:normal;min-width:135px;max-width:300px}
+.rf td:nth-child(1){white-space:normal;min-width:135px;max-width:300px}
 .rf th{font-size:10px;letter-spacing:.6px;background:#f7f9fc;text-transform:uppercase;color:#647188}
-.rf :is(td,th):is(:first-child,:last-child,:nth-child(5)){text-align:center}
+.rf :is(td,th):is(:last-child,:nth-child(4)){text-align:center}
 .rf input[type=checkbox]{width:18px;height:18px;accent-color:#07845e;cursor:pointer;margin:0;vertical-align:middle}
-.rf input.pick,.rf #all{accent-color:#1d2d50;width:15px;height:15px}
+
 .rf .tag{display:inline-flex;align-items:center;gap:6px;background:#fff3dd;color:#995007;font-weight:600;font-size:12px;padding:4px 9px;border-radius:20px}
 .rf .tag:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 .rf .done{color:#07815e;background:#e5f8ef}
@@ -71,4 +71,6 @@
 .rf #rfstatus,.rf .notice{margin:12px 0;background:#edf2fc;color:#243c74;padding:12px;border-radius:9px}
 @media(max-width:1370px){.rf .cards{grid-template-columns:repeat(3,minmax(0,1fr))}.rf .metric-rf{padding:12px}.rf .metric-rf .line{margin:0}}
 @media(max-width:1140px){.rf .layout{grid-template-columns:minmax(0,1fr)}.rf .filelist{display:flex}.rf .file{min-width:230px}}
-@media(max-width:700px){.rf .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.rf .tabs{flex-wrap:nowrap;overflow:auto;white-space:nowrap}.rf .tabs a{padding:10px}.rf .pad{padding:14px}.rf .toolbar{padding:0 10px 10px}.rf .excel{margin-left:0}.rf .filters input{max-width:100%}.rf :is(td,th){padding:8px 5px}.rf td:nth-child(2){min-width:110px}.rf .scroll table{min-width:530px}.rf .scroll td:nth-child(5){position:sticky;right:0;background:white}.rf .scroll th:nth-child(5){position:sticky;right:0;background:#f7f9fc}}
+@media(max-width:700px){.rf .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.rf .tabs{flex-wrap:nowrap;overflow:auto;white-space:nowrap}.rf .tabs a{padding:10px}.rf .pad{padding:14px}.rf .toolbar{padding:0 10px 10px}.rf .excel{margin-left:0}.rf .filters input{max-width:100%}.rf :is(td,th){padding:8px 5px}.rf td:nth-child(1){min-width:110px}.rf .scroll table{min-width:530px}.rf .scroll td:nth-child(4){position:sticky;right:0;background:white}.rf .scroll th:nth-child(4){position:sticky;right:0;background:#f7f9fc}}
+
+.rf[aria-busy=true]{pointer-events:none}

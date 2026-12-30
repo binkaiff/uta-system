@@ -1,92 +1,99 @@
 (() => {
   const date=document.querySelector('#currentDate');
   if(date)date.textContent=new Date().toLocaleDateString('en-US',{dateStyle:'full'});
-  const banner=document.querySelector('#rfstatus');
-  function show(message,form){
-    let target=banner;
-    if(form?.closest('dialog')){
-      target=form.querySelector('.notice')||document.createElement('div');
-      target.className='notice';form.prepend(target);
-    }
-    target.textContent=message;
-    target.hidden=false;
-    target.scrollIntoView({block:'nearest'});
+  let busy=false;
+  async function refresh(url, push=false, message=''){
+    const old=document.querySelector('.rf');
+    const top=window.scrollY, left=old.querySelector('.scroll')?.scrollLeft||0;
+    try{
+      const res=await fetch(url,{cache:'no-store'});
+      const doc=new DOMParser().parseFromString(await res.text(),'text/html');
+      const panel=doc.querySelector('.rf');
+      if(!res.ok||!panel){location.assign(res.redirected?res.url:url);return}
+      const meta=document.querySelector('meta[name=uta-session]'),next=doc.querySelector('meta[name=uta-session]');
+      if(meta.content!==next.content){location.assign(url);return}
+      meta.dataset.version=next.dataset.version;
+      document.dispatchEvent(new Event('uta:version'));
+      if(push&&res.url!==location.href)history.pushState({},'',res.url);
+      old.replaceWith(panel);
+      bind();
+      if(panel.querySelector('.scroll'))panel.querySelector('.scroll').scrollLeft=left;
+      window.scrollTo({top,behavior:'instant'});
+      if(message)UTA.toast(message);
+    }catch(e){location.assign(url)}
   }
-  const msg=sessionStorage.getItem('refund-message');
-  if(msg){show(msg);sessionStorage.removeItem('refund-message')}
-  document.querySelectorAll('.rf form[method=post]').forEach(form=>{
-    form.addEventListener('submit',async ev=>{
+  async function run(fn){
+    if(busy)return;
+    busy=true;
+    const box=document.querySelector('.rf');
+    box.setAttribute('aria-busy','true');UTA.loading(true);
+    try{await fn()}catch(e){UTA.error(e.message)}
+    finally{box.removeAttribute('aria-busy');busy=false;UTA.loading(false)}
+  }
+  window.addEventListener('popstate',()=>busy?location.reload():run(()=>refresh(location.href)));
+  function bind(){
+  const rf=document.querySelector('.rf');
+  rf.addEventListener('click',e=>{
+    const a=e.target.closest('a[href]');
+    if(!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.target||a.origin!==location.origin||!a.pathname.startsWith('/refunds/')||a.pathname.includes('/document/')||a.classList.contains('excel'))return;
+    e.preventDefault();run(()=>refresh(a.href,true));
+  });
+  const filters=rf.querySelector('form.filters');
+  if(filters)filters.onsubmit=e=>{
+    e.preventDefault();run(()=>refresh(filters.action+'?'+new URLSearchParams(new FormData(filters)),true));
+  };
+  rf.querySelectorAll('form[method=post]').forEach(form=>{
+    form.onsubmit=async ev=>{
       ev.preventDefault();
-      if(form.dataset.busy)return;
-      const btn=ev.submitter;
+      if(busy)return;
+      const btn=ev.submitter||ev.detail?.button;
       const question=btn?.dataset.confirm||form.dataset.confirm;
-      if(question&&!confirm(question))return;
+      const purge=form.action.includes('/purge/');
+      const restore=form.action.endsWith('/restore');
+      if(question&&!await UTA.confirm(question,purge?'Delete permanently':restore?'Restore':'Move to bin',purge?'Delete permanently?':restore?'Restore refund?':'Move to recycle bin?'))return;
       const body=new FormData(form);
       if(btn?.name)body.set(btn.name,btn.value);
-      form.dataset.busy='1';
-      if(btn)btn.disabled=true;
-      try{
-        const response=await fetch(btn?.getAttribute("formaction")||form.action,{method:'POST',body});
+      run(async()=>{
+        const response=await fetch(btn?.getAttribute('formaction')||form.action,{method:'POST',body});
         const result=await response.json();
         if(!response.ok||!result.success)throw Error(result.message||'Save failed.');
-        sessionStorage.setItem('refund-message',result.message);
-        if(form.id==="rowform"||form.id==="editfile")location.reload();else location.assign(result.redirect);
-      }catch(err){show(err.message,form);delete form.dataset.busy;if(btn)btn.disabled=false}
-    });
+        const stay=purge||form.id==='rowform'||form.closest('#edit');
+        await refresh(stay?location.href:result.redirect,!stay,result.message);
+      });
+    };
   });
+  function show(text){const box=rf.querySelector('#rfstatus');box.hidden=false;box.textContent=text}
   const by=id=>document.getElementById(id);
   document.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>by(el.dataset.open).showModal());
   document.querySelectorAll('.pencil').forEach(btn=>btn.onclick=()=>{
     const f=by('rowform'),path='/refunds/row/'+btn.dataset.id;
     f.action=path+'/edit';
-    by('remove').setAttribute('formaction',path+'/delete');
+    const remove=by('remove');
+    remove.setAttribute('formaction',path+'/delete');
+    remove.onclick=()=>f.dispatchEvent(new CustomEvent('submit',{cancelable:true,detail:{button:remove}}));
     for(const key of ['name','passport','slip','remarks'])f.elements.namedItem(key).value=btn.dataset[key];
     f.querySelector('.notice')?.remove();
     by('rowedit').showModal();
   });
-  const picks=[...document.querySelectorAll('.pick')];
-  const chosen=()=>picks.filter(el=>el.checked);
-  const bulk=by('bulk'),all=by('all');
-  function update(){
-    const n=chosen().length;
-    all.indeterminate=n>0&&n<picks.length;
-    all.checked=n>0&&n===picks.length;
-    all.disabled=!picks.length;
-    bulk.disabled=!n;
-    bulk.textContent=n?'Mark received ('+n+')':'Mark received';
-  }
-  let saving=false;
-  async function mark(inputs,value,rollback){
-    if(saving){rollback();return}
-    saving=true;
-    const data=new FormData();
-    inputs.forEach(el=>data.append('claim',el.value));
-    data.set('received',value?'1':'0');
-    try{
-      const res=await fetch('/refunds/mark',{method:'POST',body:data});
-      const json=await res.json();
-      if(!res.ok||!json.success)throw Error(json.message||'Could not update.');
-      location.reload();
-    }catch(e){saving=false;rollback();show(e.message)}
-  }
-  if(bulk){
-    update();
-    picks.forEach(el=>el.onchange=update);
-    all.onchange=()=>{picks.forEach(el=>el.checked=all.checked);update()};
-    bulk.onclick=()=>{
-      if(confirm('Mark '+chosen().length+' selected claims as received?'))mark(chosen(),true,()=>{});
-    };
-    document.querySelectorAll('.tick').forEach(el=>el.onchange=()=>{
-      const undo=()=>el.checked=!el.checked;
-      if(!el.checked&&!confirm('Return this claim to Pending?'))return undo();
-      mark([el],el.checked,undo);
+  rf.querySelectorAll('.tick').forEach(el=>el.onchange=async()=>{
+    const value=el.checked;
+    el.checked=!value;
+    if(busy)return;
+    if(!value&&!await UTA.confirm('Return this claim to Pending?','Return to pending','Change refund status'))return;
+    run(async()=>{
+      const body=new FormData();
+      body.set('claim',el.value);body.set('received',value?'1':'0');
+      const res=await fetch('/refunds/mark',{method:'POST',body});
+      const data=await res.json();
+      if(!res.ok||!data.success)throw Error(data.message||'Could not update.');
+      await refresh(location.href,false,data.message);
     });
-  }
+  });
   document.querySelectorAll('.scan').forEach(button=>button.onclick=async()=>{
     let worker;
     const kind=button.dataset.kind;
     const dest=document.querySelector('#'+kind+' textarea');
-    if(dest.value.trim()&&!confirm('Replace the unsaved manual rows with OCR suggestions?'))return;
+    if(dest.value.trim()&&!await UTA.confirm('Replace the unsaved manual rows with OCR suggestions?'))return;
     button.disabled=true;
     try{
       const base=location.origin+'/static/ocr';
@@ -103,10 +110,13 @@
       const res=await fetch('/refunds/parse/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:parts.join('\n')})});
       const data=await res.json();
       if(!data.rows)throw Error(data.message||'No readable rows. Enter them manually.');
+      if(!rf.isConnected)return;
       by('more').showModal();dest.value=data.rows;dest.focus();
       show('Verify these suggestions and remove any already saved rows before saving.');
-    }catch(err){show(err.message||'Read failed. Enter rows manually.')}
+    }catch(err){UTA.error(err.message||'Read failed. Enter rows manually.')}
     finally{button.disabled=false;if(worker)await worker.terminate()}
   });
-  document.querySelector(".rf").inert=false;
+  rf.inert=false;
+  }
+  bind();
 })();
